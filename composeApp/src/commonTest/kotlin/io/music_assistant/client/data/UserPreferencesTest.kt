@@ -1,6 +1,7 @@
 package io.music_assistant.client.data
 
 import io.music_assistant.client.data.UserPreferences.Companion.RECENT_SEARCHES
+import io.music_assistant.client.data.UserPreferences.Companion.SEARCH_SOURCES
 import io.music_assistant.client.data.UserPreferences.Companion.withRecentSearch
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.JsonArray
@@ -50,6 +51,22 @@ class UserPreferencesTest {
 
         assertTrue(client.updates.isEmpty())
         assertEquals(emptyList(), preferences.recentSearches.value)
+    }
+
+    @Test
+    fun `clearing history preserves selected sources when update omits preferences`() = runTest {
+        val client = FakePreferencesClient(buildJsonObject {
+            put(RECENT_SEARCHES, recents("rock"))
+            put(SEARCH_SOURCES, recents("library", "spotify"))
+        }).apply { omitPreferencesOnUpdate = true }
+        val preferences = UserPreferences(client).apply { refresh() }
+
+        assertTrue(preferences.clearRecentSearches())
+
+        assertEquals(emptyList(), preferences.recentSearches.value)
+        assertEquals(listOf("library", "spotify"), preferences.searchSources.value)
+        assertEquals(recents("library", "spotify"), client.updates.single()[SEARCH_SOURCES])
+        assertEquals(recents(), client.updates.single()[RECENT_SEARCHES])
     }
 
     @Test

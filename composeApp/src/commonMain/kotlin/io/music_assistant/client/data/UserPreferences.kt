@@ -1,7 +1,6 @@
 package io.music_assistant.client.data
 
 import co.touchlab.kermit.Logger
-import io.music_assistant.client.api.Answer
 import io.music_assistant.client.api.Request
 import io.music_assistant.client.api.ServiceClient
 import io.music_assistant.client.data.model.server.ServerUserPreferences
@@ -73,18 +72,27 @@ class UserPreferences(private val apiClient: ServiceClient) {
     suspend fun update(key: String, change: (JsonElement?) -> JsonElement?): Boolean {
         val started = generation.load()
         return mutex.withLock {
+            if (generation.load() != started) return@withLock false
             val current = fetch() ?: return@withLock false.also {
                 log.w { "Not saving $key: preferences could not be read" }
             }
+            if (generation.load() != started) return@withLock false
             cache(current, started)
             val value = change(current[key])
             if (value == null || value == current[key]) return@withLock true
             val next = JsonObject(current + (key to value))
             // Shown while the write is on its way; a failed write puts the server state back.
             cache(next, started)
-            val saved = apiClient.sendRequest(Request.Auth.updatePreferences(next)).preferences()
-            cache(saved ?: current, started)
-            (saved != null).also { if (!it) log.w { "Server did not save $key" } }
+            val answer = apiClient.sendRequest(Request.Auth.updatePreferences(next)).getOrNull()
+            if (answer == null || "error_code" in answer.json) {
+                cache(current, started)
+                log.w { "Server did not save $key" }
+                return@withLock false
+            }
+            // An acknowledged update may omit preferences or echo only part of the object.
+            val returned = answer.resultAs<JsonObject>()?.get("preferences") as? JsonObject
+            cache(if (returned == null) next else JsonObject(next + returned), started)
+            generation.load() == started
         }
     }
 
@@ -93,6 +101,11 @@ class UserPreferences(private val apiClient: ServiceClient) {
         update(RECENT_SEARCHES) { current ->
             withRecentSearch(current.strings(), term)
                 ?.let { recents -> JsonArray(recents.map(::JsonPrimitive)) }
+        }
+
+    suspend fun clearRecentSearches(): Boolean =
+        update(RECENT_SEARCHES) { current ->
+            JsonArray(emptyList()).takeUnless { current.strings().isEmpty() }
         }
 
     suspend fun setSearchSources(sources: List<String>): Boolean =
@@ -105,7 +118,10 @@ class UserPreferences(private val apiClient: ServiceClient) {
         _preferences.value = ServerUserPreferences()
     }
 
-    private suspend fun fetch(): JsonObject? = apiClient.sendRequest(Request.Auth.me()).preferences()
+    private suspend fun fetch(): JsonObject? =
+        apiClient.sendRequest(Request.Auth.me()).resultAs<JsonObject>()?.let { user ->
+            user["preferences"] as? JsonObject ?: JsonObject(emptyMap()).takeIf { raw.value.isEmpty() }
+        }
 
     private fun cache(preferences: JsonObject, started: Int) {
         if (generation.load() != started) return
@@ -134,11 +150,6 @@ class UserPreferences(private val apiClient: ServiceClient) {
                 (listOf(trimmed) + recents.filterNot { it.equals(trimmed, ignoreCase = true) })
                     .take(MAX_RECENT_SEARCHES)
             }
-
-        // A user answer always holds a preference object; a user without one has an empty
-        // object. No user (an error answer) is null, so nothing gets written over it.
-        private fun Result<Answer>.preferences(): JsonObject? =
-            resultAs<JsonObject>()?.let { it["preferences"] as? JsonObject ?: JsonObject(emptyMap()) }
 
         private fun JsonElement?.strings(): List<String> =
             (this as? JsonArray).orEmpty()

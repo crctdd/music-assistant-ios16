@@ -3,6 +3,7 @@ import ComposeApp
 import CoreImage
 import CoreImage.CIFilterBuiltins
 import SwiftUI
+import UIKit
 
 struct PhoneNowPlayingView: View {
     @ObservedObject var model: PhoneModel
@@ -12,53 +13,76 @@ struct PhoneNowPlayingView: View {
     @State private var panel: Panel?
     @State private var showLyrics = false
     @State private var showQueue = false
-    @State private var favorite: Bool?
     @State private var showFavoriteError = false
     @State private var clearQueue = false
     @State private var playlistItem: AppMediaItem?
+    @State private var scrollingPanelFrame: CGRect = .null
     private let bridge = PhonePlaybackBridge.shared
     private let library = PhoneLibraryBridge.shared
 
+    private enum CoordinateSpaceName: Hashable { case player }
+
     private enum Panel: String, Identifiable {
-        case outputs, history, chapters, sleep, dsp, announcement, ambient
+        case outputs, history, chapters, sleep, dsp, announcement, ambient, audioChain, mediaDetails
         var id: Self { self }
     }
 
     var body: some View {
-        GeometryReader { geometry in
-            let wide = geometry.size.width > geometry.size.height
-            ScrollView {
-                if let player = model.selected {
-                    if wide {
-                        HStack(alignment: .center, spacing: 28) {
-                            playerArtwork(player, size: min(geometry.size.height * 0.68, 320))
-                            playerControls(player).frame(maxWidth: 540)
+        VStack(spacing: 0) {
+            collapseHandle
+            GeometryReader { geometry in
+                let wide = geometry.size.width > geometry.size.height
+                ScrollView {
+                    if let player = model.selected {
+                        if wide {
+                            HStack(alignment: .center, spacing: 28) {
+                                playerArtwork(player, size: min(geometry.size.height * 0.80, 320))
+                                playerControls(player).frame(maxWidth: 540)
+                            }
+                            .padding(.horizontal, 28)
+                            .frame(maxWidth: .infinity, minHeight: geometry.size.height)
+                        } else {
+                            let artworkSize = min(geometry.size.width - 56, max(156, geometry.size.height - 330), 410)
+                            VStack(spacing: 0) {
+                                Spacer(minLength: 10)
+                                playerArtwork(player, size: artworkSize)
+                                Spacer(minLength: 26)
+                                playerControls(player)
+                                Spacer(minLength: 12)
+                            }
+                            .frame(maxWidth: 480, minHeight: geometry.size.height)
+                            .padding(.horizontal, 28)
+                            .frame(maxWidth: .infinity)
                         }
-                        .padding(.horizontal, 30)
-                        .frame(maxWidth: .infinity)
                     } else {
-                        VStack(spacing: 24) {
-                            playerArtwork(player, size: min(geometry.size.width - 56, geometry.size.height * 0.46, 410))
-                            playerControls(player)
+                        VStack(spacing: 18) {
+                            Image(systemName: "music.note").font(.system(size: 56, weight: .light))
+                            Text("No players available")
+                            Button { panel = .outputs } label: {
+                                Label("Output & Control", systemImage: "speaker.wave.2")
+                            }
+                            .buttonStyle(.bordered)
                         }
-                        .frame(maxWidth: 480)
-                        .padding(.horizontal, 28)
-                        .frame(maxWidth: .infinity)
+                        .padding(32)
+                        .frame(maxWidth: .infinity, minHeight: geometry.size.height)
                     }
-                } else {
-                    VStack(spacing: 18) {
-                        Image(systemName: "music.note").font(.system(size: 56, weight: .light))
-                        Text("No players available")
-                        Button { panel = .outputs } label: {
-                            Label("Output & Control", systemImage: "speaker.wave.2")
-                        }
-                        .buttonStyle(.bordered)
-                    }
-                    .padding(32)
                 }
+                .scrollIndicators(.hidden)
             }
-            .safeAreaInset(edge: .top, spacing: 0) { header }
         }
+        .coordinateSpace(name: CoordinateSpaceName.player)
+        .onPreferenceChange(PlayerScrollingPanelFrameKey.self) { scrollingPanelFrame = $0 }
+        .background {
+            PlayerDismissPan(
+                acceptsTouch: { point in
+                    guard panel == nil, playlistItem == nil, !showFavoriteError,
+                          !clearQueue, model.actionMessage == nil else { return false }
+                    return !scrollingPanelFrame.contains(point)
+                },
+                onDismiss: { dismiss() }
+            )
+        }
+        .preferredColorScheme(.dark)
         .foregroundStyle(.white)
         .background {
             LinearGradient(
@@ -70,8 +94,42 @@ struct PhoneNowPlayingView: View {
         }
         .sheet(item: $panel) { destination in
             switch destination {
-            case .outputs: PhoneOutputsView(model: model)
+            case .outputs:
+                NavigationStack {
+                    PhoneOutputsView(model: model, showsCloseButton: true)
+                }
             case .history: PhonePlaybackHistoryView()
+            case .audioChain:
+                if let id = model.selectedId, let chain = bridge.audioChain(id: id) {
+                    PhonePlayerList(title: "Audio signal path") {
+                        Section("Audio input") {
+                            audioStage(chain.input)
+                            if let origin = chain.origin {
+                                if library.opensDetails(item: origin) || origin is RecommendationFolder {
+                                    NavigationLink {
+                                        PhoneMediaDetails(item: origin, model: model, context: nil)
+                                    } label: { Text("Playing from \(origin.displayName)") }
+                                } else {
+                                    Text("Playing from \(origin.displayName)").foregroundStyle(.secondary)
+                                }
+                            }
+                        }
+                        if !chain.outputs.isEmpty {
+                            Section("Audio output") {
+                                ForEach(chain.outputs.indices, id: \.self) { audioStage(chain.outputs[$0]) }
+                            }
+                        }
+                    }
+                }
+            case .mediaDetails:
+                if let player = model.selected, let item = bridge.playbackDetails(id: player.id)?.item {
+                    PhonePlayerList(title: "Media details") {
+                        NavigationLink {
+                            PhoneItemDetailView(item: item, model: model)
+                        } label: { Label(item.displayName, systemImage: "info.circle") }
+                        PhoneRelatedMediaActions(item: item, container: nil, model: model)
+                    }
+                }
             case .chapters:
                 if let player = model.selected, let details = bridge.playbackDetails(id: player.id) {
                     PhonePlayerList(title: "Chapters") {
@@ -109,8 +167,6 @@ struct PhoneNowPlayingView: View {
         .sheet(isPresented: Binding(get: { playlistItem != nil }, set: { if !$0 { playlistItem = nil } })) {
             if let playlistItem { PhonePlaylistPicker(item: playlistItem, model: model) }
         }
-        .onChange(of: model.selected?.trackId) { _ in favorite = nil }
-        .onChange(of: model.selectedId) { _ in favorite = nil }
         .alert("Couldn’t favorite the current track.", isPresented: $showFavoriteError) {
             Button("OK", role: .cancel) {}
         }
@@ -128,25 +184,24 @@ struct PhoneNowPlayingView: View {
         .accessibilityAction(.escape) { dismiss() }
     }
 
-    private var header: some View {
-        HStack {
-            Button { dismiss() } label: {
-                Image(systemName: "chevron.down").frame(width: 44, height: 44)
-            }
-            .accessibilityLabel("Close player")
-            Spacer()
-            Button { panel = .outputs } label: {
-                Label("Output & Control", systemImage: "speaker.wave.2")
-                    .font(.subheadline.weight(.semibold))
-                    .padding(.vertical, 9).padding(.horizontal, 12)
-                    .background(.white.opacity(0.13), in: Capsule())
-            }
+    private func audioStage(_ stage: PhoneAudioStage) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if let name = stage.name { Text(name).font(.headline) }
+            if let format = stage.format { Text(format).foregroundStyle(.secondary) }
+            if stage.name == nil && stage.format == nil { Text("Unknown").foregroundStyle(.secondary) }
+        }
+    }
+
+    private var collapseHandle: some View {
+        Button { dismiss() } label: {
+            Capsule()
+                .fill(.white.opacity(0.46))
+                .frame(width: 44, height: 5)
+                .frame(width: 110, height: 44)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .padding(.horizontal, 19)
-        .overlay(alignment: .top) {
-            Capsule().fill(.white.opacity(0.35)).frame(width: 35, height: 4).allowsHitTesting(false)
-        }
+        .accessibilityLabel("Close player")
     }
 
     @ViewBuilder
@@ -154,8 +209,11 @@ struct PhoneNowPlayingView: View {
         if showLyrics {
             PhoneLyricsView(playerId: player.id, trackId: player.trackId)
                 .frame(width: max(size, 1), height: max(size, 1))
+                .background(scrollingPanelBounds)
         } else if showQueue {
-            queue(player).frame(width: max(size, 1), height: max(size, 1))
+            queue(player)
+                .frame(width: max(size, 1), height: max(size, 1))
+                .background(scrollingPanelBounds)
         } else {
             PhoneArtwork(url: player.artworkUrl, size: max(size, 1)) { image in
                 let settings = PhoneSettingsBridge.shared
@@ -166,9 +224,16 @@ struct PhoneNowPlayingView: View {
         }
     }
 
+    private var scrollingPanelBounds: some View {
+        GeometryReader { panel in
+            Color.clear.preference(key: PlayerScrollingPanelFrameKey.self,
+                                   value: panel.frame(in: .named(CoordinateSpaceName.player)))
+        }
+    }
+
     private func playerControls(_ player: PhonePlayerState) -> some View {
         let details = bridge.playbackDetails(id: player.id)
-        return VStack(spacing: 18) {
+        return VStack(spacing: 21) {
             HStack(spacing: 14) {
                 VStack(alignment: .leading, spacing: 5) {
                     if let title = player.title { Text(title).font(.title2.weight(.semibold)).lineLimit(2) }
@@ -184,23 +249,33 @@ struct PhoneNowPlayingView: View {
                 }
                 Spacer()
                 if let details, details.canEditLibrary, let item = details.item, library.canFavorite(item: item) {
-                    let isFavorite = favorite ?? (item.favorite?.boolValue == true)
-                    Button {
-                        library.favorite(item: item, value: isFavorite ? 0 : 1)
-                        favorite = !isFavorite
-                    } label: {
-                        Image(systemName: isFavorite ? "heart.fill" : "heart").font(.title2)
+                    let state = library.favoriteState(item: item)
+                    if model.supportsDislike {
+                        Menu {
+                            PhoneFavoriteActions(item: item, model: model)
+                        } label: {
+                            Image(systemName: state == -1 ? "hand.thumbsdown.fill" : state == 1 ? "heart.fill" : "heart")
+                                .font(.title2)
+                        }
+                        .accessibilityLabel(state == -1 ? "Disliked" : "Favorite")
+                    } else {
+                        Button {
+                            library.favorite(item: item, value: state == 1 ? 0 : 1)
+                        } label: {
+                            Image(systemName: state == 1 ? "heart.fill" : "heart").font(.title2)
+                        }
+                        .accessibilityLabel(state == 1 ? "Remove favorite" : "Favorite")
                     }
-                    .accessibilityLabel(isFavorite ? "Remove favorite" : "Favorite")
                 }
                 playerMenu(details, player: player)
             }
             .buttonStyle(.plain)
             if let duration = player.duration?.doubleValue, duration.isFinite, duration > 0 {
                 PhonePlaybackProgress(player: player, duration: duration, model: model)
+                    .tint(.white)
                     .id(player.trackId ?? player.id)
             }
-            HStack(spacing: 16) {
+            HStack(spacing: 8) {
                 if let shuffle = player.shuffle?.boolValue {
                     command("Shuffle", icon: "shuffle", value: "shuffle", player: player, active: shuffle)
                 }
@@ -219,7 +294,8 @@ struct PhoneNowPlayingView: View {
             if let volume = player.volume?.doubleValue, volume.isFinite {
                 HStack {
                     Image(systemName: "speaker.fill").accessibilityHidden(true)
-                    PhoneVolumeSlider(player: player, volume: volume, model: model).id(player.id)
+                    PhoneVolumeSlider(player: player, volume: volume, model: model)
+                        .tint(.white.opacity(0.85)).id(player.id)
                     Image(systemName: "speaker.wave.3.fill").accessibilityHidden(true)
                 }
             }
@@ -232,10 +308,12 @@ struct PhoneNowPlayingView: View {
                 }
                 .accessibilityLabel("Lyrics")
                 .accessibilityAddTraits(showLyrics ? .isSelected : [])
-                Spacer()
-                PhoneAirPlayButton(onDarkBackground: true).frame(width: 42, height: 42)
-                    .environment(\.colorScheme, .dark)
-                Spacer()
+                .frame(maxWidth: .infinity)
+                Button { panel = .outputs } label: {
+                    Image(systemName: "speaker.wave.2").frame(minWidth: 44, minHeight: 44)
+                }
+                .accessibilityLabel("Output & Control")
+                .frame(maxWidth: .infinity)
                 Button {
                     showQueue.toggle()
                     if showQueue { showLyrics = false }
@@ -245,11 +323,11 @@ struct PhoneNowPlayingView: View {
                 }
                 .accessibilityLabel("Queue")
                 .accessibilityAddTraits(showQueue ? .isSelected : [])
+                .frame(maxWidth: .infinity)
             }
             .font(.title2)
             .buttonStyle(.plain)
         }
-        .padding(.bottom, 22)
     }
 
     private func command(
@@ -258,10 +336,11 @@ struct PhoneNowPlayingView: View {
     ) -> some View {
         Button { model.command(value, player: player) } label: {
             Image(systemName: icon)
-                .font(primary ? .system(size: 28, weight: .semibold) : .body.weight(.semibold))
-                .frame(width: primary ? 60 : 32, height: 54)
+                .font(.system(size: primary ? 39 : (value == "previous" || value == "next" ? 28 : 17), weight: .semibold))
+                .frame(minWidth: primary ? 72 : 44, minHeight: 58)
+                .frame(maxWidth: primary ? 88 : 58)
                 .background {
-                    if primary { RoundedRectangle(cornerRadius: 19).fill(.white.opacity(0.20)) }
+                    if primary { RoundedRectangle(cornerRadius: 22).fill(.white.opacity(0.18)) }
                 }
                 .foregroundStyle(active ? .mint : .white)
         }
@@ -273,7 +352,13 @@ struct PhoneNowPlayingView: View {
     private func playerMenu(_ details: PhonePlaybackDetails?, player: PhonePlayerState) -> some View {
         Menu {
             Button { panel = .history } label: { Label("Playback history", systemImage: "clock.arrow.circlepath") }
+            if bridge.audioChain(id: player.id) != nil {
+                Button { panel = .audioChain } label: { Label("Audio signal path", systemImage: "waveform.path") }
+            }
             if let details {
+                if let item = details.item, item is Track || library.opensDetails(item: item) {
+                    Button { panel = .mediaDetails } label: { Label("Media details", systemImage: "info.circle") }
+                }
                 if !details.chapters.isEmpty {
                     Button { panel = .chapters } label: { Label("Chapters", systemImage: "list.number") }
                 }
@@ -388,6 +473,90 @@ struct PhoneNowPlayingView: View {
         .padding(10)
         .background(.black.opacity(0.18), in: RoundedRectangle(cornerRadius: 22))
     }
+}
+
+private struct PlayerDismissPan: UIViewRepresentable {
+    let acceptsTouch: (CGPoint) -> Bool
+    let onDismiss: () -> Void
+
+    func makeUIView(context: Context) -> GestureAnchor {
+        let anchor = GestureAnchor()
+        anchor.isUserInteractionEnabled = false
+        return anchor
+    }
+
+    func updateUIView(_ anchor: GestureAnchor, context: Context) {
+        anchor.acceptsTouch = acceptsTouch
+        anchor.onDismiss = onDismiss
+    }
+
+    static func dismantleUIView(_ anchor: GestureAnchor, coordinator: ()) {
+        anchor.detachPan()
+    }
+
+    final class GestureAnchor: UIView, UIGestureRecognizerDelegate {
+        var acceptsTouch: ((CGPoint) -> Bool)?
+        var onDismiss: (() -> Void)?
+
+        private lazy var pan: UIPanGestureRecognizer = {
+            let recognizer = UIPanGestureRecognizer(target: self, action: #selector(handlePan(_:)))
+            recognizer.delegate = self
+            recognizer.maximumNumberOfTouches = 1
+            recognizer.cancelsTouchesInView = false
+            return recognizer
+        }()
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            detachPan()
+            // A recognizer on the window sees the same touch as the player's scroll view.
+            window?.addGestureRecognizer(pan)
+        }
+
+        func detachPan() {
+            pan.view?.removeGestureRecognizer(pan)
+        }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            let point = touch.location(in: self)
+            guard bounds.contains(point), acceptsTouch?(point) == true else { return false }
+            var touchedView = touch.view
+            while let view = touchedView {
+                if view is UISlider { return false }
+                if let scroll = view as? UIScrollView,
+                   scroll.contentOffset.y > -scroll.adjustedContentInset.top + 3 {
+                    return false
+                }
+                touchedView = view.superview
+            }
+            return true
+        }
+
+        override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            let translation = pan.translation(in: self)
+            let direction = translation == .zero ? pan.velocity(in: self) : translation
+            return direction.y > abs(direction.x) * 1.25
+        }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                               shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
+            true
+        }
+
+        @objc private func handlePan(_ sender: UIPanGestureRecognizer) {
+            guard sender.state == .ended else { return }
+            let distance = sender.translation(in: self)
+            guard distance.y > abs(distance.x) * 1.25 else { return }
+            if distance.y >= 65 || (distance.y >= 32 && sender.velocity(in: self).y >= 500) {
+                onDismiss?()
+            }
+        }
+    }
+}
+
+private struct PlayerScrollingPanelFrameKey: PreferenceKey {
+    static let defaultValue: CGRect = .null
+    static func reduce(value: inout CGRect, nextValue: () -> CGRect) { value = nextValue() }
 }
 
 private enum PhoneArtworkTone {

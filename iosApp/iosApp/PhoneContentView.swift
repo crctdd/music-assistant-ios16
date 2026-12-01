@@ -53,11 +53,6 @@ enum LibrarySection: String, CaseIterable, Identifiable {
 
 }
 
-enum PhoneSheet: String, Identifiable {
-    case player, connection, advanced
-    var id: Self { self }
-}
-
 final class PhoneModel: ObservableObject {
     @Published var connection: PhoneConnection = .connecting
     @Published var connectionIssue: PhoneConnectionIssue?
@@ -66,27 +61,18 @@ final class PhoneModel: ObservableObject {
     @Published var players: [PhonePlayerState] = []
     @Published var selectedId: String?
     @Published var tab: PhoneTab = .home
-    @Published var libraryPath: [LibrarySection] = []
-    @Published var sheet: PhoneSheet? {
-        didSet {
-            if sheet == .advanced {
-                errorSubscription?.cancel()
-                errorSubscription = nil
-            } else {
-                startErrorObservation()
-            }
-        }
-    }
+    @Published var libraryPath = NavigationPath()
+    @Published var showPlayer = false
     @Published var localPlayback = false
     @Published var lockScreenLyrics = true
     @Published var landscape = false
     @Published var showPlaybackError = false
     @Published var canEditLibrary = false
-    @Published var aiRadioAvailable = false
+    @Published var libraryCategories: [PhoneLibraryCategory] = []
+    @Published var supportsDislike = false
     @Published var accent: PhoneAccent?
     @Published var actionMessage: String?
 
-    private var errorSubscription: ComposeApp.Cancellable?
     private var subscriptions: [ComposeApp.Cancellable] = []
     private var pendingRoute: (page: String, argument: String?)?
     private var pendingPlayer: String?
@@ -101,9 +87,12 @@ final class PhoneModel: ObservableObject {
                 if self.connection != state.connection { self.connection = state.connection }
                 if state.connection == .connected { self.applyPendingRoute() }
             },
-            PhoneLibraryBridge.shared.observeAiRadio { [weak self] in self?.aiRadioAvailable = $0.boolValue },
+            PhoneLibraryBridge.shared.observeCategories { [weak self] in self?.libraryCategories = $0 },
+            PhoneLibraryBridge.shared.observeDislikeSupport { [weak self] in self?.supportsDislike = $0.boolValue },
+            PhoneLibraryBridge.shared.observeFavoriteChanges { [weak self] in self?.objectWillChange.send() },
             PhoneLibraryBridge.shared.observeLibraryEditing { [weak self] in self?.canEditLibrary = $0.boolValue },
             PhoneLibraryBridge.shared.observeActionMessages { [weak self] in self?.actionMessage = $0 },
+            bridge.observeErrors { [weak self] in self?.actionMessage = $0 },
             PhoneSettingsBridge.shared.observeAccent { [weak self] in self?.accent = $0 },
             bridge.observeTheme { [weak self] in self?.theme = $0 },
             bridge.observeAuthError { [weak self] in self?.authError = $0 },
@@ -123,17 +112,9 @@ final class PhoneModel: ObservableObject {
             bridge.observeSetting(setting: .lockScreenLyrics) { [weak self] in self?.lockScreenLyrics = $0.boolValue },
             bridge.observeSetting(setting: .landscape) { [weak self] in self?.landscape = $0.boolValue },
         ]
-        startErrorObservation()
-    }
-
-    private func startErrorObservation() {
-        if errorSubscription == nil {
-            errorSubscription = bridge.observeErrors { [weak self] in self?.actionMessage = $0 }
-        }
     }
 
     deinit {
-        errorSubscription?.cancel()
         subscriptions.forEach { $0.cancel() }
     }
 
@@ -142,19 +123,20 @@ final class PhoneModel: ObservableObject {
         pendingRoute = nil
         switch route.page {
         case "home":
-            sheet = nil
+            showPlayer = false
             tab = .home
         case "library":
-            sheet = nil
+            showPlayer = false
             tab = .library
-            libraryPath = route.argument.flatMap { LibrarySection(rawValue: $0) }.map { [$0] } ?? []
+            let category = route.argument.flatMap { LibrarySection(rawValue: $0) }
+            libraryPath = NavigationPath(category.map { [$0] } ?? [])
         case "search":
-            sheet = nil
+            showPlayer = false
             tab = .search
         case "players":
             pendingPlayer = route.argument
             selectPendingPlayer()
-            sheet = .player
+            showPlayer = true
         default:
             break
         }
@@ -188,103 +170,125 @@ final class PhoneModel: ObservableObject {
 }
 
 struct ContentView: View {
+    private enum DevicePage: Hashable {
+        case connection, outputs
+    }
+
     @StateObject private var model = PhoneModel()
+    @State private var fullPageTabs: Set<PhoneTab> = []
+    @AppStorage("phoneAppearanceUsesSystemBlue") private var usesSystemBlue = false
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         TabView(selection: $model.tab) {
-            NavigationStack {
-                connectionContent {
-                    PhoneHomeView(model: model)
+            tabLayout(.home) {
+                NavigationStack {
+                    connectionContent(tab: .home) {
+                        PhoneHomeView(model: model)
+                    }
+                    .navigationTitle("Home")
                 }
-                .navigationTitle("Home")
             }
-            .safeAreaInset(edge: .bottom, spacing: 0) { miniPlayer }
             .tabItem { Label("Home", systemImage: "house") }
             .tag(PhoneTab.home)
 
-            NavigationStack(path: $model.libraryPath) {
-                connectionContent {
-                    List(LibrarySection.allCases.filter { $0 != .aiRadio || model.aiRadioAvailable }) { category in
-                        NavigationLink(value: category) { Label(category.title, systemImage: category.icon) }
+            tabLayout(.library) {
+                NavigationStack(path: $model.libraryPath) {
+                    connectionContent(tab: .library) {
+                        List(model.libraryCategories.filter(\.enabled), id: \.id) { entry in
+                            if let category = LibrarySection(rawValue: entry.id) {
+                                NavigationLink(value: category) { Label(category.title, systemImage: category.icon) }
+                            }
+                        }
+                        .toolbar {
+                            ToolbarItem(placement: .primaryAction) {
+                                NavigationLink {
+                                    PhoneLibraryCategorySettings(categories: model.libraryCategories)
+                                } label: { Label("Customize Library", systemImage: "slider.horizontal.3") }
+                            }
+                        }
+                    }
+                    .navigationTitle("Library")
+                    .navigationDestination(for: LibrarySection.self) { category in
+                        if category == .aiRadio { PhoneAiRadioView() }
+                        else if category == .browse {
+                            PhoneMediaList(model: model, context: .browse, showEmpty: true) {
+                                await MediaFetch.load { KmpHelper.shared.browse(path: nil, completion: $0) }
+                            }
+                            .navigationTitle(category.title)
+                        } else { PhoneLibraryView(category: category, model: model) }
                     }
                 }
-                .navigationTitle("Library")
-                .navigationDestination(for: LibrarySection.self) { category in
-                    if category == .aiRadio { PhoneAiRadioView() }
-                    else if category == .browse {
-                        PhoneMediaList(model: model, showEmpty: true) {
-                            await MediaFetch.load { KmpHelper.shared.browse(path: nil, completion: $0) }
-                        }
-                        .navigationTitle(category.title)
-                    } else { PhoneLibraryView(category: category, model: model) }
-                }
             }
-            .safeAreaInset(edge: .bottom, spacing: 0) { miniPlayer }
             .tabItem { Label("Library", systemImage: "music.note.list") }
             .tag(PhoneTab.library)
 
-            NavigationStack {
-                connectionContent { PhoneSearchView(model: model) }
-                    .navigationTitle("Search")
+            tabLayout(.search) {
+                NavigationStack {
+                    connectionContent(tab: .search) { PhoneSearchView(model: model) }
+                        .navigationTitle("Search")
+                }
             }
-            .safeAreaInset(edge: .bottom, spacing: 0) { miniPlayer }
             .tabItem { Label("Search", systemImage: "magnifyingglass") }
             .tag(PhoneTab.search)
 
-            NavigationStack {
-                Form {
-                    Section("Connection") {
-                        Button("Server and account") { model.sheet = .connection }
-                    }
-                    Section("Playback") {
-                        Toggle("Play on this device", isOn: setting(.localPlayback, value: model.localPlayback))
-                        Toggle("Lock Screen lyrics", isOn: setting(.lockScreenLyrics, value: model.lockScreenLyrics))
-                    }
-                    Section("Appearance") {
-                        Picker("Theme", selection: Binding(
-                            get: { model.theme },
-                            set: { PhoneUiBridge.shared.changeTheme(theme: $0) }
-                        )) {
-                            Text("System").tag(ThemeSetting.followsystem)
-                            Text("Light").tag(ThemeSetting.light)
-                            Text("Dark").tag(ThemeSetting.dark)
+            tabLayout(.settings) {
+                NavigationStack {
+                    Form {
+                        Section("Connection") {
+                            NavigationLink(value: DevicePage.connection) {
+                                Label("Server and account", systemImage: "server.rack")
+                            }
                         }
-                        Toggle("Allow landscape", isOn: setting(.landscape, value: model.landscape))
-                        PhoneAppearanceSettings(model: model)
+                        Section("Playback") {
+                            Toggle(isOn: setting(.localPlayback, value: model.localPlayback)) {
+                                Label("Play on this device", systemImage: "iphone")
+                            }
+                            Toggle(isOn: setting(.lockScreenLyrics, value: model.lockScreenLyrics)) {
+                                Label("Lock Screen lyrics", systemImage: "quote.bubble")
+                            }
+                            NavigationLink(value: DevicePage.outputs) {
+                                Label("Output & Control", systemImage: "speaker.wave.2")
+                            }
+                        }
+                        Section("Appearance") {
+                            Menu {
+                                themeOption("System", .followsystem)
+                                themeOption("Light", .light)
+                                themeOption("Dark", .dark)
+                            } label: {
+                                PhoneSettingMenuLabel(title: "Theme", icon: "circle.lefthalf.filled", value: themeTitle, tint: settingsTint)
+                            }
+                            Toggle(isOn: setting(.landscape, value: model.landscape)) {
+                                Label("Allow landscape", systemImage: "rotate.right")
+                            }
+                            PhoneAppearanceSettings(model: model, usesSystemBlue: $usesSystemBlue, tint: settingsTint)
+                        }
+                        Section {
+                            NavigationLink {
+                                PhoneSendspinView()
+                            } label: { Label("Sendspin", systemImage: "waveform") }
+                            NavigationLink {
+                                PhoneCarSettingsView()
+                            } label: { Label("CarPlay", systemImage: "car") }
+                            NavigationLink {
+                                PhoneDiagnosticsView()
+                            } label: { Label("Diagnostics and About", systemImage: "doc.text") }
+                        }
                     }
-                    Section {
-                        NavigationLink {
-                            PhoneSendspinView()
-                        } label: { Label("Sendspin", systemImage: "waveform") }
-                        NavigationLink {
-                            PhoneCarSettingsView()
-                        } label: { Label("CarPlay", systemImage: "car") }
-                        NavigationLink {
-                            PhoneDiagnosticsView()
-                        } label: { Label("Diagnostics and About", systemImage: "doc.text") }
-                    }
-                    Section {
-                        Button("More features") { model.sheet = .advanced }
-                    }
+                    .navigationTitle("Settings")
+                    .toolbarBackground(.hidden, for: .navigationBar)
+                    .navigationDestination(for: DevicePage.self) { devicePage($0, tab: .settings) }
                 }
-                .navigationTitle("Settings")
             }
-            .safeAreaInset(edge: .bottom, spacing: 0) { miniPlayer }
             .tabItem { Label("Settings", systemImage: "gearshape") }
             .tag(PhoneTab.settings)
         }
-        .sheet(item: $model.sheet) { sheet in
-            switch sheet {
-            case .player: PhoneNowPlayingView(model: model)
-                    .presentationDragIndicator(.visible)
-            case .connection: PhoneConnectionView(model: model)
-            case .advanced: ComposeFallbackView().overlay(alignment: .topTrailing) { closeComposeButton }
-            }
+        .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea(edges: .top))
+        .fullScreenCover(isPresented: $model.showPlayer) {
+            PhoneNowPlayingView(model: model)
         }
-        .tint(model.accent.map {
-            phoneColor(argb: model.theme == .dark || (model.theme == .followsystem && colorScheme == .dark) ? $0.dark : $0.light)
-        } ?? .accentColor)
+        .tint(settingsTint)
         .preferredColorScheme(model.theme == .followsystem ? nil : (model.theme == .dark ? .dark : .light))
         .alert("Music Assistant", isPresented: Binding(
             get: { model.actionMessage != nil },
@@ -301,68 +305,102 @@ struct ContentView: View {
         }
     }
 
+    private var settingsTint: Color {
+        if usesSystemBlue { return Color(uiColor: .systemBlue) }
+        guard let accent = model.accent else { return .accentColor }
+        let dark = model.theme == .dark || (model.theme == .followsystem && colorScheme == .dark)
+        return phoneColor(argb: dark ? accent.dark : accent.light)
+    }
+
+    private var themeTitle: LocalizedStringKey {
+        switch model.theme {
+        case .light: "Light"
+        case .dark: "Dark"
+        default: "System"
+        }
+    }
+
+    private func themeOption(_ title: LocalizedStringKey, _ theme: ThemeSetting) -> some View {
+        Button { PhoneUiBridge.shared.changeTheme(theme: theme) } label: {
+            if model.theme == theme { Label(title, systemImage: "checkmark") }
+            else { Text(title) }
+        }
+    }
+
     private func setting(_ setting: PhoneSetting, value: Bool) -> Binding<Bool> {
         Binding(get: { value }, set: { model.update(setting, enabled: $0) })
     }
 
-    private var closeComposeButton: some View {
-        Button {
-            model.sheet = nil
-        } label: {
-            Image(systemName: "xmark.circle.fill")
-                .font(.title2)
-                .padding(8)
-                .background(.regularMaterial, in: Circle())
-        }
-        .accessibilityLabel("Close")
-        .padding(12)
-    }
-
-    @ViewBuilder
-    private func connectionContent<Content: View>(@ViewBuilder content: () -> Content) -> some View {
-        if model.connection == .connected {
-            content()
-        } else if model.connection == .connecting {
-            ProgressView("Connecting…")
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else {
-            VStack(spacing: 16) {
-                Label("Connect to Music Assistant", systemImage: "server.rack")
-                    .font(.headline)
-                Button("Server and account") { model.sheet = .connection }
-                    .buttonStyle(.borderedProminent)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-        }
-    }
-
-    @ViewBuilder
-    private var miniPlayer: some View {
-        if let player = model.selected {
-            HStack(spacing: 12) {
-                Button {
-                    model.sheet = .player
-                } label: {
-                    HStack {
-                        PhoneArtwork(url: player.artworkUrl, size: 36)
-                        VStack(alignment: .leading) {
-                            if let title = player.title { Text(title).font(.subheadline.weight(.semibold)) }
-                            else { Text("Now Playing").font(.subheadline.weight(.semibold)) }
-                            Text(player.name).font(.caption).foregroundStyle(.secondary)
-                        }
-                        .lineLimit(1)
-                        Spacer(minLength: 0)
-                    }
-                    .foregroundStyle(.primary)
-                    .contentShape(Rectangle())
+    private func connectionContent<Content: View>(tab: PhoneTab, @ViewBuilder content: () -> Content) -> some View {
+        Group {
+            if model.connection == .connected {
+                content()
+            } else if model.connection == .connecting {
+                ProgressView("Connecting…")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                VStack(spacing: 16) {
+                    Label("Connect to Music Assistant", systemImage: "server.rack")
+                        .font(.headline)
+                    NavigationLink("Server and account", value: DevicePage.connection)
+                        .buttonStyle(.borderedProminent)
                 }
-                .buttonStyle(.plain)
-                playbackButton(player, large: false)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 8)
-            .background(.regularMaterial)
         }
+        .toolbarBackground(.hidden, for: .navigationBar)
+        .navigationDestination(for: DevicePage.self) { devicePage($0, tab: tab) }
+    }
+
+    private func devicePage(_ page: DevicePage, tab: PhoneTab) -> some View {
+        Group {
+            switch page {
+            case .connection: PhoneConnectionView(model: model)
+            case .outputs: PhoneOutputsView(model: model)
+            }
+        }
+        .toolbar(.hidden, for: .tabBar)
+        .onAppear { fullPageTabs.insert(tab) }
+        .onDisappear { fullPageTabs.remove(tab) }
+    }
+
+    private func tabLayout<Content: View>(_ tab: PhoneTab, @ViewBuilder content: () -> Content) -> some View {
+        VStack(spacing: 0) {
+            content()
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            if !fullPageTabs.contains(tab), let player = model.selected {
+                Divider()
+                miniPlayer(player)
+            }
+        }
+        .background(Color(uiColor: .systemGroupedBackground).ignoresSafeArea(edges: .top))
+        .toolbarBackground(.visible, for: .tabBar)
+    }
+
+    private func miniPlayer(_ player: PhonePlayerState) -> some View {
+        HStack(spacing: 12) {
+            Button {
+                model.showPlayer = true
+            } label: {
+                HStack {
+                    PhoneArtwork(url: player.artworkUrl, size: 36)
+                    VStack(alignment: .leading) {
+                        if let title = player.title { Text(title).font(.subheadline.weight(.semibold)) }
+                        else { Text("Now Playing").font(.subheadline.weight(.semibold)) }
+                        Text(player.name).font(.caption).foregroundStyle(.secondary)
+                    }
+                    .lineLimit(1)
+                    Spacer(minLength: 0)
+                }
+                .foregroundStyle(.primary)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            playbackButton(player, large: false)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .background(Color(uiColor: .systemBackground))
     }
 
     private func playbackButton(_ player: PhonePlayerState, large: Bool) -> some View {
@@ -388,6 +426,7 @@ private enum MediaFetch {
 
 private struct PhoneMediaList: View {
     @ObservedObject var model: PhoneModel
+    var context: ClickContext?
     var showEmpty = false
     var load: () async -> [AppMediaItem]?
 
@@ -403,7 +442,7 @@ private struct PhoneMediaList: View {
                         .refreshable { await reload() }
                 } else {
                     List(rows.indices, id: \.self) { index in
-                        PhoneMediaRow(item: rows[index], model: model)
+                        PhoneMediaRow(item: rows[index], model: model, clickContext: context)
                     }
                     .refreshable { await reload() }
                 }
@@ -431,45 +470,56 @@ struct PhoneMediaRow: View {
     let item: AppMediaItem
     @ObservedObject var model: PhoneModel
     var grid = false
+    var clickContext: ClickContext? = nil
     var onOpen: () -> Void = {}
     var playlist: Playlist? = nil
     var onPlaylistChange: () -> Void = {}
     var playFromHere: (() -> Void)? = nil
     @State private var showPlaylists = false
-    @State private var favorite: Bool?
-    @State private var showDetails = false
+    @State private var detailItem: AppMediaItem?
+    @State private var showClickRules = false
     private let library = PhoneLibraryBridge.shared
 
     var body: some View {
         Group {
             if item.playsOnTap {
-                Button { onOpen(); model.play(item) } label: { label }
+                Button {
+                    onOpen()
+                    if !library.playDefault(item: item, context: clickContext, fromHere: playFromHere) {
+                        model.showPlaybackError = true
+                    }
+                } label: { label }
                     .foregroundStyle(.primary)
             } else {
                 NavigationLink {
-                    PhoneMediaDetails(item: item, model: model).onAppear(perform: onOpen)
+                    PhoneMediaDetails(item: item, model: model, context: clickContext).onAppear(perform: onOpen)
                 } label: { label }
             }
         }
         .contextMenu {
             if item.isPlayable {
-                Button { model.play(item) } label: { Label("Play now", systemImage: "play.fill") }
-                Button { model.play(item, option: .next) } label: { Label("Play next", systemImage: "text.line.first.and.arrowtriangle.forward") }
-                Button { model.play(item, option: .add) } label: { Label("Add to queue", systemImage: "text.badge.plus") }
+                Button { model.play(item, option: .replace) } label: { Label("Play now", systemImage: "play.fill") }
+                if !(item is AudioSource) {
+                    Button { model.play(item, option: .play) } label: { Label("Insert next and play", systemImage: "play.circle") }
+                    Button { model.play(item, option: .next) } label: { Label("Play next", systemImage: "text.line.first.and.arrowtriangle.forward") }
+                    Button { model.play(item, option: .add) } label: { Label("Add to queue", systemImage: "text.badge.plus") }
+                    Button { model.play(item, option: .replaceNext) } label: { Label("Replace next", systemImage: "arrow.triangle.swap") }
+                    PhoneAdditionalPlaybackActions(item: item, model: model)
+                }
             }
             if let playFromHere {
                 Button(action: playFromHere) { Label("Play from here", systemImage: "play.circle") }
             }
-            if item is Track {
-                Button { showDetails = true } label: { Label("Media details", systemImage: "info.circle") }
+            if item is Track || (item.playsOnTap && library.opensDetails(item: item)) {
+                Button { detailItem = item } label: { Label("Media details", systemImage: "info.circle") }
+            }
+            PhoneRelatedMediaActions(item: item, container: nil, model: model) { detailItem = $0 }
+            if !library.clickRules(item: item).isEmpty {
+                Button { showClickRules = true } label: { Label("Customize playback actions", systemImage: "slider.horizontal.3") }
             }
             if model.canEditLibrary {
                 if library.canFavorite(item: item) {
-                    let liked = favorite ?? (item.favorite?.boolValue == true)
-                    Button {
-                        library.favorite(item: item, value: liked ? 0 : 1)
-                        favorite = !liked
-                    } label: { Label(liked ? "Remove favorite" : "Favorite", systemImage: liked ? "heart.slash" : "heart") }
+                    PhoneFavoriteActions(item: item, model: model)
                 }
                 if item.uri != nil {
                     Button { library.toggleLibrary(item: item) } label: {
@@ -496,9 +546,12 @@ struct PhoneMediaRow: View {
             }
         }
         .sheet(isPresented: $showPlaylists) { PhonePlaylistPicker(item: item, model: model) }
-        .sheet(isPresented: $showDetails) {
+        .sheet(isPresented: $showClickRules) { PhoneClickRulesView(item: item) }
+        .sheet(isPresented: Binding(get: { detailItem != nil }, set: { if !$0 { detailItem = nil } })) {
             NavigationStack {
-                PhoneItemDetailView(item: item, model: model).onAppear(perform: onOpen)
+                if let detailItem {
+                    PhoneItemDetailView(item: detailItem, model: model).onAppear(perform: onOpen)
+                }
             }
         }
     }
@@ -517,13 +570,14 @@ struct PhoneMediaRow: View {
     }
 }
 
-private struct PhoneMediaDetails: View {
+struct PhoneMediaDetails: View {
     let item: AppMediaItem
     @ObservedObject var model: PhoneModel
+    let context: ClickContext?
 
     var body: some View {
         if let folder = item as? RecommendationFolder {
-            PhoneMediaList(model: model, showEmpty: true) {
+            PhoneMediaList(model: model, context: context, showEmpty: true) {
                 if let items = folder.items { return items }
                 return await MediaFetch.load { KmpHelper.shared.browse(path: folder.uri ?? folder.path, completion: $0) }
             }
@@ -602,12 +656,6 @@ struct PhonePlaybackProgress: View {
                     .accessibilityLabel("Playback position")
                 } else {
                     ProgressView(value: clamped, total: duration)
-                }
-                let buffered = PhonePlaybackBridge.shared.bufferedSeconds(id: player.id)
-                if buffered.isFinite, buffered > 0 {
-                    ProgressView(value: min(clamped + buffered, duration), total: duration)
-                        .tint(.white.opacity(0.45))
-                        .accessibilityLabel("Playback buffer")
                 }
                 HStack {
                     Text(Duration.seconds(clamped).formatted(.time(pattern: .minuteSecond)))

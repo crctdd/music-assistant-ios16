@@ -16,6 +16,10 @@ import io.music_assistant.client.settings.ViewMode
 import io.music_assistant.client.ui.compose.common.DataState
 import io.music_assistant.client.ui.compose.item.ItemDetailsTab
 import io.music_assistant.client.ui.compose.item.ItemDetailsViewModel
+import io.music_assistant.client.ui.compose.item.ItemList
+import io.music_assistant.client.ui.compose.item.ItemListViewModel
+import io.music_assistant.client.ui.compose.item.artist.ArtistDetailsViewModel
+import io.music_assistant.client.ui.compose.provider.ProviderViewModel
 import io.music_assistant.client.ui.compose.item.subState
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
@@ -43,6 +47,20 @@ data class PhoneItemDetailsState(
 )
 
 data class PhoneItemSection(val title: String, val items: List<AppMediaItem>)
+data class PhoneArtistSource(val name: String, val list: ItemList)
+data class PhoneArtistSection(
+    val id: String,
+    val items: List<AppMediaItem>,
+    val list: ItemList?,
+    val sources: List<PhoneArtistSource>,
+    val loading: Boolean,
+)
+data class PhoneArtistItems(
+    val items: List<AppMediaItem>?,
+    val failed: Boolean,
+    val sorts: List<SortField>,
+    val sort: SortOption?,
+)
 
 /** Owns the Kotlin detail ViewModel for the lifetime of one SwiftUI navigation destination. */
 class PhoneItemDetails(private val item: AppMediaItem) : KoinComponent {
@@ -53,6 +71,37 @@ class PhoneItemDetails(private val item: AppMediaItem) : KoinComponent {
         get<ItemDetailsViewModel> { parametersOf(item.itemId, item.mediaType, item.provider) }
             .also { store.put("item-details", it) }
     } else null
+    private val providers: ProviderViewModel by inject()
+    private val artistModel: ArtistDetailsViewModel? by lazy {
+        (model?.state?.value?.itemState?.dataOrNull as? Artist ?: item as? Artist)?.let { artist ->
+            get<ArtistDetailsViewModel> { parametersOf(artist) }.also { store.put("artist-details", it) }
+        }
+    }
+
+    fun observeArtist(changed: (List<PhoneArtistSection>) -> Unit): Cancellable {
+        val artist = artistModel ?: return Cancellable {}
+        val job = KmpHelper.mainScope.launch {
+            combine(artist.library, artist.all, artist.topTracks) { library, all, tracks ->
+                listOf(artistSection("library", library), artistSection("all", all), artistSection("top", tracks))
+            }.collect { changed(it) }
+        }
+        return Cancellable { job.cancel() }
+    }
+
+    private fun artistSection(id: String, state: DataState<ArtistDetailsViewModel.Section<out AppMediaItem>>): PhoneArtistSection {
+        val section = state.dataOrNull
+        val sources = section?.providerFilter?.options.orEmpty().map { list ->
+            PhoneArtistSource(providers.getProviderDetails(list.providerDomain)?.name ?: list.providerDomain, list)
+        }
+        return PhoneArtistSection(id, section?.items.orEmpty(), section?.itemList, sources, state is DataState.Loading)
+    }
+
+    fun selectArtistSource(section: String, list: ItemList) {
+        when (section) {
+            "all" -> artistModel?.loadAll(list)
+            "top" -> artistModel?.loadTopTracks(list)
+        }
+    }
 
     fun observe(changed: (PhoneItemDetailsState) -> Unit): Cancellable {
         val viewModel = model ?: return Cancellable {}
@@ -62,8 +111,6 @@ class PhoneItemDetails(private val item: AppMediaItem) : KoinComponent {
                 val tab = state.selectedTab
                 val tracks = tab?.subState(state)?.dataOrNull.orEmpty().filterIsInstance<AppMediaItem>()
                 val sections = if (current is Artist) listOf(
-                    PhoneItemSection("Albums", state.albumsState.dataOrNull.orEmpty()),
-                    PhoneItemSection("Tracks", state.playableItemsState.dataOrNull.orEmpty().filterIsInstance<AppMediaItem>()),
                     PhoneItemSection("Similar artists", state.similarArtistsState.dataOrNull.orEmpty()),
                 ).filter { it.items.isNotEmpty() } else emptyList()
                 PhoneItemDetailsState(
@@ -105,14 +152,26 @@ class PhoneItemDetails(private val item: AppMediaItem) : KoinComponent {
         if (item is Audiobook) model?.onChapterClick(index)
     }
 
-    fun play(item: AppMediaItem, mode: String) {
-        val action = when (mode) {
-            "shuffle" -> PlayMode(QueueOption.PLAY, shuffle = true)
-            "endless" -> PlayMode(QueueOption.PLAY, endlessMix = true)
-            "beginning" -> PlayMode(QueueOption.PLAY, startFromBeginning = true)
-            "fromHere" -> PlayMode(QueueOption.PLAY, fromHereInParent = true)
-            else -> return
-        }
-        model?.onPlayClick(item, action)
+    fun playFromHere(item: AppMediaItem) {
+        model?.onPlayClick(item, PlayMode(QueueOption.REPLACE, fromHereInParent = true))
     }
+}
+
+class PhoneArtistItemList(private val list: ItemList) : KoinComponent {
+    private val store = ViewModelStore()
+    private val model = get<ItemListViewModel> { parametersOf(list) }.also { store.put("artist-items", it) }
+
+    fun observe(changed: (PhoneArtistItems) -> Unit): Cancellable {
+        val job = KmpHelper.mainScope.launch {
+            model.state.collect { state ->
+                changed(PhoneArtistItems(state.items.dataOrNull, state.items is DataState.Error,
+                    SortConfig.fieldsFor(list.sortContext), state.sortOption))
+            }
+        }
+        return Cancellable { job.cancel() }
+    }
+
+    fun filter(query: String) = model.filter(query)
+    fun sort(field: SortField, descending: Boolean) = model.sort(SortOption(field, descending))
+    fun close() = store.clear()
 }

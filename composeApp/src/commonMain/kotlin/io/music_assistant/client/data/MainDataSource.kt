@@ -266,6 +266,7 @@ class MainDataSource(
      * override to "no choice".
      */
     private val _favoriteOverrides = MutableStateFlow<Map<String, Boolean?>>(emptyMap())
+    internal val favoriteOverrides = _favoriteOverrides.asStateFlow()
 
     private val _playersData = MutableStateFlow<DataState<List<PlayerData>>>(DataState.Loading())
     val playersData = _playersData.asStateFlow()
@@ -910,6 +911,12 @@ class MainDataSource(
     /** Stable per-track key for [_favoriteOverrides]. */
     private fun favKey(item: AppMediaItem): String =
         item.uri ?: "${item.provider}:${item.itemId}"
+
+    internal fun favoriteFor(item: AppMediaItem): Boolean? {
+        val overrides = favoriteOverrides.value
+        val key = favKey(item)
+        return if (key in overrides) overrides[key] else item.favorite
+    }
 
     /**
      * Optimistically set the favorite flag for [item] in [_favoriteOverrides]. Null is

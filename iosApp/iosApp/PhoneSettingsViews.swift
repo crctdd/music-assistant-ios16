@@ -1,5 +1,7 @@
 import ComposeApp
+import SafariServices
 import SwiftUI
+import UIKit
 
 func phoneColor(argb: Int32) -> Color {
     let value = UInt32(bitPattern: argb)
@@ -10,35 +12,71 @@ func phoneColor(argb: Int32) -> Color {
     )
 }
 
+struct PhoneSettingMenuLabel: View {
+    let title: LocalizedStringKey
+    let icon: String
+    let value: LocalizedStringKey
+    let tint: Color
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Label {
+                Text(title).foregroundStyle(Color.primary)
+            } icon: {
+                Image(systemName: icon).foregroundStyle(tint)
+            }
+            Spacer(minLength: 8)
+            Text(value).foregroundStyle(tint)
+            Image(systemName: "chevron.up.chevron.down")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(tint)
+                .accessibilityHidden(true)
+        }
+        .contentShape(Rectangle())
+    }
+}
+
 struct PhoneAppearanceSettings: View {
     @ObservedObject var model: PhoneModel
-    @Environment(\.colorScheme) private var colorScheme
+    @Binding var usesSystemBlue: Bool
+    let tint: Color
     @State private var coverColors = PhoneSettingsBridge.shared.useCoverColors()
     private let bridge = PhoneSettingsBridge.shared
 
     var body: some View {
-        Picker("Accent color", selection: Binding(
-            get: { model.accent?.name ?? "DEFAULT" },
-            set: { bridge.setAccent(name: $0) }
-        )) {
-            ForEach(bridge.accents(), id: \.name) { accent in
-                Label {
-                    Text(phoneSettingName(accent.name))
-                } icon: {
-                    Circle().fill(phoneColor(argb: colorScheme == .dark ? accent.dark : accent.light))
-                        .frame(width: 16, height: 16)
-                }
-                .tag(accent.name)
+        Menu {
+            accentOption("Default", name: "DEFAULT")
+            accentOption("System", name: "SYSTEM")
+            ForEach(bridge.accents().filter { $0.name != "DEFAULT" }, id: \.name) { accent in
+                accentOption(phoneSettingName(accent.name), name: accent.name)
             }
+        } label: {
+            PhoneSettingMenuLabel(title: "Accent color", icon: "paintpalette",
+                                  value: selectedName == "SYSTEM" ? "System" : phoneSettingName(selectedName), tint: tint)
         }
-        Toggle("Use artwork colors", isOn: $coverColors)
-            .onChange(of: coverColors) { bridge.setCoverColors(enabled: $0) }
+        Toggle(isOn: $coverColors) {
+            Label("Use artwork colors", systemImage: "photo")
+        }
+        .onChange(of: coverColors) { bridge.setCoverColors(enabled: $0) }
+    }
+
+    private var selectedName: String { usesSystemBlue ? "SYSTEM" : (model.accent?.name ?? "DEFAULT") }
+
+    private func accentOption(_ title: LocalizedStringKey, name: String) -> some View {
+        Button {
+            usesSystemBlue = name == "SYSTEM"
+            if !usesSystemBlue { bridge.setAccent(name: name) }
+        } label: {
+            if selectedName == name { Label(title, systemImage: "checkmark") }
+            else { Text(title) }
+        }
     }
 }
 
 struct PhoneDiagnosticsView: View {
     @State private var hasCrash = PhoneSettingsBridge.shared.hasCrashLog()
     @State private var confirmDelete = false
+    private let repositoryURL = URL(string: "https://github.com/crctdd/music-assistant-ios16")
     private let bridge = PhoneSettingsBridge.shared
 
     var body: some View {
@@ -58,10 +96,22 @@ struct PhoneDiagnosticsView: View {
             }
             Section("About") {
                 let info = Bundle.main.infoDictionary
-                LabeledContent("Version", value: info?["CFBundleShortVersionString"] as? String ?? "")
-                LabeledContent("Build", value: info?["CFBundleVersion"] as? String ?? "")
+                LabeledContent {
+                    Text(info?["CFBundleShortVersionString"] as? String ?? "")
+                } label: { Label("Version", systemImage: "info.circle") }
+                LabeledContent {
+                    Text(info?["CFBundleVersion"] as? String ?? "")
+                } label: { Label("Build", systemImage: "number") }
+                if let documentation = URL(string: "https://music-assistant.github.io/mobile-app/") {
+                    Link(destination: documentation) { Label("App documentation", systemImage: "book") }
+                }
                 if let url = URL(string: "https://www.music-assistant.io") {
                     Link(destination: url) { Label("Music Assistant", systemImage: "safari") }
+                }
+                if let repositoryURL {
+                    Button { openRepository(repositoryURL) } label: {
+                        Label("View source code", systemImage: "safari")
+                    }
                 }
             }
         }
@@ -72,6 +122,16 @@ struct PhoneDiagnosticsView: View {
                 hasCrash = bridge.hasCrashLog()
             }
         }
+    }
+    private func openRepository(_ url: URL) {
+        guard var presenter = UIApplication.shared.connectedScenes
+            .compactMap({ $0 as? UIWindowScene })
+            .first(where: { $0.activationState == .foregroundActive && $0.keyWindow != nil })?
+            .keyWindow?.rootViewController else { return }
+        while let presented = presenter.presentedViewController {
+            presenter = presented
+        }
+        presenter.present(SFSafariViewController(url: url), animated: true)
     }
 }
 
@@ -184,7 +244,7 @@ struct PhoneCarSettingsView: View {
 
     var body: some View {
         List {
-            Section("CarPlay tabs") {
+            Section {
                 ForEach(tabs, id: \.id) { tab in
                     Toggle(isOn: Binding(get: { tab.enabled }, set: { enabled in
                         bridge.saveCarTabs(tabs: tabs.map { $0.id == tab.id ? PhoneCarTab(id: $0.id, enabled: enabled) : $0 })
@@ -195,8 +255,10 @@ struct PhoneCarSettingsView: View {
                     tabs.move(fromOffsets: from, toOffset: to)
                     bridge.saveCarTabs(tabs: tabs)
                 }
+            } header: {
+                Text("CarPlay tabs").textCase(nil)
             }
-            Section("CarPlay item actions") {
+            Section {
                 ForEach(rules, id: \.kind) { rule in
                     if rule.bulk {
                         NavigationLink {
@@ -211,10 +273,14 @@ struct PhoneCarSettingsView: View {
                         } label: { Text(phoneSettingName(rule.kind)) }
                     }
                 }
+            } header: {
+                Text("CarPlay item actions").textCase(nil)
             }
-            Section("CarPlay DSP") {
+            Section {
                 dspMenu(connect: true)
                 dspMenu(connect: false)
+            } header: {
+                Text("CarPlay DSP").textCase(nil)
             }
         }
         .navigationTitle("CarPlay")

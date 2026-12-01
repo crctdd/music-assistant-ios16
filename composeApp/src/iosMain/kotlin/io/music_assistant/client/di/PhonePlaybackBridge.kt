@@ -6,6 +6,7 @@ import io.music_assistant.client.data.announcement.AnnouncementRepository
 import io.music_assistant.client.data.model.client.LrcLine
 import io.music_assistant.client.data.model.client.Lyrics
 import io.music_assistant.client.data.model.client.PlayerData
+import io.music_assistant.client.data.model.client.items.description
 import io.music_assistant.client.data.model.client.chapterSeekSeconds
 import io.music_assistant.client.data.model.client.items.AppMediaItem
 import io.music_assistant.client.data.model.client.items.Audiobook
@@ -21,6 +22,7 @@ import io.music_assistant.client.ui.compose.common.action.QueueAction
 import io.music_assistant.client.ui.compose.home.players.DspSettingsViewModel
 import io.music_assistant.client.ui.compose.home.players.QueueDjViewModel
 import io.music_assistant.client.ui.compose.home.players.menuFor
+import io.music_assistant.client.ui.compose.provider.ProviderViewModel
 import io.music_assistant.client.data.model.server.DspConfigPreset
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -62,6 +64,8 @@ data class PhonePlaybackDetails(
 
 data class PhoneChapter(val title: String, val start: Long)
 data class PhoneLyrics(val text: String?, val lines: List<LrcLine>)
+data class PhoneAudioStage(val name: String?, val format: String?)
+data class PhoneAudioChain(val input: PhoneAudioStage, val outputs: List<PhoneAudioStage>, val origin: AppMediaItem?)
 
 object PhonePlaybackBridge : KoinComponent {
     private val helper = KmpHelper
@@ -73,6 +77,7 @@ object PhonePlaybackBridge : KoinComponent {
     private val dsp: DspSettingsViewModel by inject()
     private val dj: QueueDjViewModel by inject()
     private val announcements: AnnouncementRepository by inject()
+    private val providers: ProviderViewModel by inject()
     private val overlay: QueueOverlayRepository by inject()
     private val data get() = helper.mainDataSource
 
@@ -184,6 +189,21 @@ object PhonePlaybackBridge : KoinComponent {
     }
 
     fun clearTransferError() { data.transferError.value = false }
+
+    fun audioChain(id: String): PhoneAudioChain? {
+        val player = player(id) ?: return null
+        val track = player.queueInfo?.currentItem ?: return null
+        val names = buildMap {
+            put(player.playerId, player.player.name)
+            player.childrenBinds.forEach { put(it.id, it.name) }
+            player.parentBind?.let { put(it.id, it.name) }
+        }
+        val input = PhoneAudioStage(track.provider?.let { providers.getProviderDetails(it)?.name }, track.format?.description)
+        val outputs = track.audioProcessingChain?.outputs.orEmpty().map { output ->
+            PhoneAudioStage(output.playerIds?.mapNotNull { names[it] }?.joinToString()?.ifEmpty { null }, output.format?.description)
+        }
+        return PhoneAudioChain(input, outputs, track.origin)
+    }
 
     fun playbackDetails(id: String): PhonePlaybackDetails? {
         val player = player(id) ?: return null

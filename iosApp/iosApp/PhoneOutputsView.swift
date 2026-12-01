@@ -19,6 +19,7 @@ struct PhoneAirPlayButton: UIViewRepresentable {
 
 struct PhoneOutputsView: View {
     @ObservedObject var model: PhoneModel
+    var showsCloseButton = false
     @Environment(\.dismiss) private var dismiss
     @State private var outputs: [PhoneOutput] = []
     @State private var hideUnavailable = false
@@ -39,64 +40,64 @@ struct PhoneOutputsView: View {
     }
 
     var body: some View {
-        NavigationStack {
-            List {
-                Section {
-                    if let player = model.selected {
-                        LabeledContent("Current control", value: player.name)
-                    }
-                    Picker("Output mode", selection: $transferMode) {
-                        Text("Control device only").tag(false)
-                        Text("Transfer music").tag(true)
-                    }
-                    .pickerStyle(.segmented)
-                    .disabled(model.selected?.canTransfer != true || transferPending)
-                    Text(transferMode
-                         ? "The control target updates after the server confirms the transfer."
-                         : "Selecting a device changes which player you control.")
+        List {
+            Section {
+                if let player = model.selected {
+                    LabeledContent("Current control", value: player.name)
+                }
+                Picker("Output mode", selection: $transferMode) {
+                    Text("Control device only").tag(false)
+                    Text("Transfer music").tag(true)
+                }
+                .pickerStyle(.segmented)
+                .disabled(model.selected?.canTransfer != true || transferPending)
+                Text(transferMode
+                     ? "The control target updates after the server confirms the transfer."
+                     : "Selecting a device changes which player you control.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+            Section {
+                HStack {
+                    Label("System AirPlay", systemImage: "airplayaudio")
+                    Spacer()
+                    PhoneAirPlayButton().frame(width: 44, height: 44)
+                }
+                Text("AirPlay routes this iPhone’s audio.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+            Section("Music Assistant devices") {
+                Toggle(isOn: Binding(
+                    get: { hideUnavailable },
+                    set: { bridge.setHideUnavailable(hide: $0) }
+                )) { Label("Hide unavailable devices", systemImage: "eye.slash") }
+                ForEach(visibleOutputs, id: \.id) { output in
+                    outputRow(output)
+                }
+                .onMove { source, destination in
+                    var ids = visibleOutputs.map(\.id)
+                    ids.move(fromOffsets: source, toOffset: destination)
+                    bridge.reorderOutputs(ids: ids)
+                }
+                if outputs.isEmpty {
+                    Text("No players available").foregroundStyle(.secondary)
+                }
+                DisclosureGroup("Device sources and setup", isExpanded: $discoveryHelp) {
+                    Text("Music Assistant players come from providers configured on the server. AirPlay devices on the same network are also available in the system route picker.")
                         .font(.footnote)
-                        .foregroundStyle(.secondary)
-                }
-                Section {
-                    HStack {
-                        Label("System AirPlay", systemImage: "airplayaudio")
-                        Spacer()
-                        PhoneAirPlayButton().frame(width: 44, height: 44)
-                    }
-                    Text("AirPlay routes this iPhone’s audio.")
-                        .font(.footnote).foregroundStyle(.secondary)
-                }
-                Section("Music Assistant devices") {
-                    Toggle(isOn: Binding(
-                        get: { hideUnavailable },
-                        set: { bridge.setHideUnavailable(hide: $0) }
-                    )) { Label("Hide unavailable devices", systemImage: "eye.slash") }
-                    ForEach(visibleOutputs, id: \.id) { output in
-                        outputRow(output)
-                    }
-                    .onMove { source, destination in
-                        var ids = visibleOutputs.map(\.id)
-                        ids.move(fromOffsets: source, toOffset: destination)
-                        bridge.reorderOutputs(ids: ids)
-                    }
-                    if outputs.isEmpty {
-                        Text("No players available").foregroundStyle(.secondary)
-                    }
-                    DisclosureGroup("Device sources and setup", isExpanded: $discoveryHelp) {
-                        Text("Music Assistant players come from providers configured on the server. AirPlay devices on the same network are also available in the system route picker.")
-                            .font(.footnote)
-                    }
                 }
             }
-            .navigationTitle("Output & Control")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
+        }
+        .navigationTitle("Output & Control")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if showsCloseButton {
                 ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } }
-                ToolbarItem(placement: .primaryAction) { EditButton() }
             }
-            .sheet(item: $group) { item in
-                PhoneOutputGroupView(groupId: item.id, outputs: $outputs)
-            }
+            ToolbarItem(placement: .primaryAction) { EditButton() }
+        }
+        .sheet(item: $group) { item in
+            PhoneOutputGroupView(groupId: item.id, outputs: $outputs)
         }
         .onAppear {
             bridge.clearTransferError()

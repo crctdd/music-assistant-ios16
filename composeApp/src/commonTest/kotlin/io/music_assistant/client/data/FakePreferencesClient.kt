@@ -12,6 +12,7 @@ import kotlinx.serialization.json.buildJsonObject
 class FakePreferencesClient(var serverPreferences: JsonObject = JsonObject(emptyMap())) : StubServiceClient() {
     var failFetch = false
     var rejectUpdate = false
+    var omitPreferencesOnUpdate = false
 
     /** Runs while the update is on its way, before the server answers. */
     var onUpdate: () -> Unit = {}
@@ -29,17 +30,17 @@ class FakePreferencesClient(var serverPreferences: JsonObject = JsonObject(empty
                     error(request)
                 } else {
                     serverPreferences = preferences
-                    user(request)
+                    user(request, includePreferences = !omitPreferencesOnUpdate)
                 }
             }
             else -> error(request)
         },
     )
 
-    private fun user(request: Request) = Answer(
+    private fun user(request: Request, includePreferences: Boolean = true) = Answer(
         buildJsonObject {
             put("message_id", JsonPrimitive(request.messageId))
-            put("result", buildJsonObject { put("preferences", serverPreferences) })
+            put("result", buildJsonObject { if (includePreferences) put("preferences", serverPreferences) })
         },
     )
 

@@ -274,8 +274,6 @@ struct iOSApp: App {
         // `CPTemplateApplicationScene` — SwiftUI's `WindowGroup` never
         // connects, so `ContentView.onAppear` never fires. Anything tied to
         // SwiftUI for app-wide setup is therefore unreachable on that path.
-        // `bootstrapKmp()` is idempotent, so the SwiftUI path's call from
-        // `MainViewController()` is safe.
         MainViewControllerKt.bootstrapKmp()
         KmpState.isReady = true
 

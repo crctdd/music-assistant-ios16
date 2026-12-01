@@ -151,6 +151,56 @@
         }
       }
     },
+    "All albums" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "全部专辑"
+          }
+        }
+      }
+    },
+    "All audiobooks" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "全部有声书"
+          }
+        }
+      }
+    },
+    "All content types" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "所有内容类型"
+          }
+        }
+      }
+    },
+    "All genres" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "所有曲风"
+          }
+        }
+      }
+    },
+    "All media types" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "所有媒体类型"
+          }
+        }
+      }
+    },
     "Allow camera access in iOS Settings to scan a QR code.": {
       "localizations": {
         "zh-Hans": {
@@ -211,6 +261,16 @@
         }
       }
     },
+    "App documentation" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "应用文档"
+          }
+        }
+      }
+    },
     "Appearance": {
       "localizations": {
         "zh-Hans": {
@@ -267,6 +327,36 @@
           "stringUnit": {
             "state": "translated",
             "value": "艺人、专辑、歌曲等"
+          }
+        }
+      }
+    },
+    "Audio input" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "音频输入"
+          }
+        }
+      }
+    },
+    "Audio output" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "音频输出"
+          }
+        }
+      }
+    },
+    "Audio signal path" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "音频链路"
           }
         }
       }
@@ -491,6 +581,26 @@
         }
       }
     },
+    "Clear search history": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清理搜索记录"
+          }
+        }
+      }
+    },
+    "Clear search history?": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清理搜索记录？"
+          }
+        }
+      }
+    },
     "Clear the playback queue?": {
       "localizations": {
         "zh-Hans": {
@@ -611,12 +721,42 @@
         }
       }
     },
+    "Content type" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "内容类型"
+          }
+        }
+      }
+    },
     "Control device only": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "仅控制设备"
+          }
+        }
+      }
+    },
+    "Couldn’t clear search history": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法清理搜索记录"
+          }
+        }
+      }
+    },
+    "Couldn’t save search filters": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法保存搜索筛选"
           }
         }
       }
@@ -647,6 +787,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "无法导入证书。"
+          }
+        }
+      }
+    },
+    "Couldn’t load media" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法加载媒体"
           }
         }
       }
@@ -717,6 +867,46 @@
           "stringUnit": {
             "state": "translated",
             "value": "自定义首页"
+          }
+        }
+      }
+    },
+    "Customize Library" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自定义媒体库"
+          }
+        }
+      }
+    },
+    "Customize playback actions" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自定义播放操作"
+          }
+        }
+      }
+    },
+    "Dislike" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不喜欢"
+          }
+        }
+      }
+    },
+    "Disliked" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已标记不喜欢"
           }
         }
       }
@@ -941,6 +1131,36 @@
         }
       }
     },
+    "Genres with items" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "仅显示非空曲风"
+          }
+        }
+      }
+    },
+    "Go to album" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "前往专辑"
+          }
+        }
+      }
+    },
+    "Go to podcast" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "前往播客"
+          }
+        }
+      }
+    },
     "Green": {
       "localizations": {
         "zh-Hans": {
@@ -1051,6 +1271,16 @@
         }
       }
     },
+    "In library" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "媒体库中"
+          }
+        }
+      }
+    },
     "Incorrect certificate password.": {
       "localizations": {
         "zh-Hans": {
@@ -1087,6 +1317,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "插入下一首并播放"
+          }
+        }
+      }
+    },
+    "Insert next and play" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "插入下一首并播放"
           }
         }
       }
@@ -1251,12 +1491,12 @@
         }
       }
     },
-    "More features": {
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "更多功能"
+    "Music" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "音乐"
           }
         }
       }
@@ -1277,6 +1517,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "MA 播放器来自服务器配置的播放源。同一网络上的 AirPlay 设备可在系统音频输出菜单中选择。"
+          }
+        }
+      }
+    },
+    "Music media type" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "音乐媒体类型"
           }
         }
       }
@@ -1741,6 +1991,16 @@
         }
       }
     },
+    "Playing from %@" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "来自 %@"
+          }
+        }
+      }
+    },
     "Playlist": {
       "localizations": {
         "zh-Hans": {
@@ -1981,6 +2241,16 @@
         }
       }
     },
+    "Remove dislike" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "取消不喜欢"
+          }
+        }
+      }
+    },
     "Remove favorite": {
       "localizations": {
         "zh-Hans": {
@@ -2017,6 +2287,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "循环"
+          }
+        }
+      }
+    },
+    "Replace next" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "替换后续队列"
           }
         }
       }
@@ -2111,6 +2391,16 @@
         }
       }
     },
+    "Search library" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "搜索媒体库"
+          }
+        }
+      }
+    },
     "Search library only": {
       "localizations": {
         "zh-Hans": {
@@ -2167,6 +2457,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "发送播报"
+          }
+        }
+      }
+    },
+    "Server default" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "服务器默认"
           }
         }
       }
@@ -2247,6 +2547,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "快捷入口"
+          }
+        }
+      }
+    },
+    "Show genres" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示曲风"
           }
         }
       }
@@ -2471,6 +2781,26 @@
         }
       }
     },
+    "Top tracks" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "热门曲目"
+          }
+        }
+      }
+    },
+    "This clears the search history saved to your account.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这会清除保存在当前账户中的搜索记录。"
+          }
+        }
+      }
+    },
     "Track": {
       "localizations": {
         "zh-Hans": {
@@ -2551,6 +2881,16 @@
         }
       }
     },
+    "Unknown" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未知"
+          }
+        }
+      }
+    },
     "Unmute": {
       "localizations": {
         "zh-Hans": {
@@ -2627,6 +2967,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "其他版本"
+          }
+        }
+      }
+    },
+    "View all" : {
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "查看全部"
+          }
+        }
+      }
+    },
+    "View source code": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "查看源代码"
           }
         }
       }

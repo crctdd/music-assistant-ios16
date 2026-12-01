@@ -5,7 +5,6 @@ import SwiftUI
 
 struct PhoneConnectionView: View {
     @ObservedObject var model: PhoneModel
-    @Environment(\.dismiss) private var dismiss
     @State private var address = PhoneUiBridge.shared.savedServerUrl() ?? ""
     @State private var remoteId = PhoneUiBridge.shared.savedRemoteId()
     @State private var useRemote = false
@@ -25,151 +24,144 @@ struct PhoneConnectionView: View {
     private let settings = PhoneSettingsBridge.shared
 
     var body: some View {
-        NavigationStack {
-            Form {
-                switch model.connection {
-                case .connected:
-                    Section("Connection") {
-                        Label("Connected", systemImage: "checkmark.circle")
-                        Button("Disconnect", role: .destructive) { PhoneUiBridge.shared.disconnect() }
-                        Button("Sign out", role: .destructive) { confirmLogout = true }
+        Form {
+            switch model.connection {
+            case .connected:
+                Section("Connection") {
+                    Label("Connected", systemImage: "checkmark.circle")
+                    Button("Disconnect", role: .destructive) { PhoneUiBridge.shared.disconnect() }
+                    Button("Sign out", role: .destructive) { confirmLogout = true }
+                }
+            case .connecting:
+                Section {
+                    ProgressView("Connecting…")
+                    Button("Cancel connection", role: .cancel) { PhoneUiBridge.shared.disconnect() }
+                }
+            case .awaitingLogin:
+                PhoneLoginForm(model: model)
+                Section {
+                    Button("Change server") { PhoneUiBridge.shared.disconnect() }
+                }
+            default:
+                Section("Connection") {
+                    Picker("Connection method", selection: $useRemote) {
+                        Text("Server address").tag(false)
+                        Text("Remote access").tag(true)
                     }
-                case .connecting:
-                    Section {
-                        ProgressView("Connecting…")
-                        Button("Cancel connection", role: .cancel) { PhoneUiBridge.shared.disconnect() }
+                    .pickerStyle(.segmented)
+                    if useRemote {
+                        TextField("Remote ID", text: $remoteId)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                        Button { scan = true } label: { Label("Scan remote access QR code", systemImage: "qrcode.viewfinder") }
+                    } else {
+                        TextField("Server URL", text: $address, prompt: Text("http://server:8095"))
+                            .keyboardType(.URL)
+                            .textContentType(.URL)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
                     }
-                case .awaitingLogin:
-                    PhoneLoginForm(model: model)
-                    Section {
-                        Button("Change server") { PhoneUiBridge.shared.disconnect() }
-                    }
-                default:
-                    Section("Connection") {
-                        Picker("Connection method", selection: $useRemote) {
-                            Text("Server address").tag(false)
-                            Text("Remote access").tag(true)
-                        }
-                        .pickerStyle(.segmented)
-                        if useRemote {
-                            TextField("Remote ID", text: $remoteId)
-                                .textInputAutocapitalization(.never)
-                                .autocorrectionDisabled()
-                            Button { scan = true } label: { Label("Scan remote access QR code", systemImage: "qrcode.viewfinder") }
-                        } else {
-                            TextField("Server URL", text: $address, prompt: Text("http://server:8095"))
-                                .keyboardType(.URL)
-                                .textContentType(.URL)
-                                .textInputAutocapitalization(.never)
-                                .autocorrectionDisabled()
-                        }
-                        Button("Connect", action: connect)
-                            .disabled(useRemote ? trimmed(remoteId).isEmpty : trimmed(address).isEmpty)
-                    }
-                    if !connections.isEmpty {
-                        Section("Connection history") {
-                            ForEach(connections, id: \.historyKey) { entry in
-                                Button {
-                                    if let address = entry.connectionInfo?.webUrl {
-                                        useRemote = false
-                                        self.address = address
-                                    } else if let id = entry.remoteId {
-                                        useRemote = true
-                                        remoteId = id
-                                    }
-                                } label: {
-                                    VStack(alignment: .leading, spacing: 4) {
-                                        Text(entry.serverName ?? entry.displayAddress)
-                                        if entry.serverName != nil { Text(entry.displayAddress).font(.caption).foregroundStyle(.secondary) }
-                                    }
+                    Button("Connect", action: connect)
+                        .disabled(useRemote ? trimmed(remoteId).isEmpty : trimmed(address).isEmpty)
+                }
+                if !connections.isEmpty {
+                    Section("Connection history") {
+                        ForEach(connections, id: \.historyKey) { entry in
+                            Button {
+                                if let address = entry.connectionInfo?.webUrl {
+                                    useRemote = false
+                                    self.address = address
+                                } else if let id = entry.remoteId {
+                                    useRemote = true
+                                    remoteId = id
                                 }
-                                .swipeActions {
-                                    Button(role: .destructive) { settings.removeConnection(entry: entry) } label: {
-                                        Label("Delete", systemImage: "trash")
-                                    }
+                            } label: {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(entry.serverName ?? entry.displayAddress)
+                                    if entry.serverName != nil { Text(entry.displayAddress).font(.caption).foregroundStyle(.secondary) }
+                                }
+                            }
+                            .swipeActions {
+                                Button(role: .destructive) { settings.removeConnection(entry: entry) } label: {
+                                    Label("Delete", systemImage: "trash")
                                 }
                             }
                         }
                     }
-                    if !useRemote {
-                        Section("Client certificate") {
-                            if let certificate {
-                                Label(certificate, systemImage: "checkmark.shield")
-                                Button("Remove certificate", role: .destructive) { settings.clearCertificate() }
-                            }
-                            Button { chooseCertificate = true } label: {
-                                Label("Import PKCS#12 certificate", systemImage: "doc.badge.plus")
-                            }
+                }
+                if !useRemote {
+                    Section("Client certificate") {
+                        if let certificate {
+                            Label(certificate, systemImage: "checkmark.shield")
+                            Button("Remove certificate", role: .destructive) { settings.clearCertificate() }
+                        }
+                        Button { chooseCertificate = true } label: {
+                            Label("Import PKCS#12 certificate", systemImage: "doc.badge.plus")
                         }
                     }
-                    if model.connectionIssue == .localNetworkDenied {
-                        Section {
-                            Text("Allow local network access in iOS Settings to connect to your server.")
-                            if let settings = URL(string: UIApplication.openSettingsURLString) {
-                                Link("Open iOS Settings", destination: settings)
-                            }
+                }
+                if model.connectionIssue == .localNetworkDenied {
+                    Section {
+                        Text("Allow local network access in iOS Settings to connect to your server.")
+                        if let settings = URL(string: UIApplication.openSettingsURLString) {
+                            Link("Open iOS Settings", destination: settings)
                         }
-                    } else if model.connectionIssue == .connectionFailed {
-                        Text("Couldn’t connect to the server.").foregroundStyle(.secondary)
                     }
+                } else if model.connectionIssue == .connectionFailed {
+                    Text("Couldn’t connect to the server.").foregroundStyle(.secondary)
                 }
             }
-            .onAppear {
-                subscription = settings.observeConnections { rows, alias in
-                    connections = rows
-                    certificate = alias
+        }
+        .onAppear {
+            subscription = settings.observeConnections { rows, alias in
+                connections = rows
+                certificate = alias
+            }
+            settings.verifyCertificate()
+        }
+        .onDisappear { subscription?.cancel() }
+        .sheet(isPresented: $scan) {
+            PhoneQRScannerView { code in
+                if let parts = URLComponents(string: code),
+                   let remote = parts.queryItems?.first(where: { $0.name == "remote_id" })?.value {
+                    remoteId = remote
+                } else { remoteId = code }
+                scan = false
+            }
+        }
+        .fileImporter(isPresented: $chooseCertificate, allowedContentTypes: [
+            UTType(filenameExtension: "p12") ?? .data,
+            UTType(filenameExtension: "pfx") ?? .data,
+        ]) { result in
+            guard case let .success(url) = result else { return }
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            do {
+                let length = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
+                guard (1...2_000_000).contains(length) else {
+                    showCertificateError("Couldn’t read the certificate.")
+                    return
                 }
-                settings.verifyCertificate()
-            }
-            .onDisappear { subscription?.cancel() }
-            .sheet(isPresented: $scan) {
-                PhoneQRScannerView { code in
-                    if let parts = URLComponents(string: code),
-                       let remote = parts.queryItems?.first(where: { $0.name == "remote_id" })?.value {
-                        remoteId = remote
-                    } else { remoteId = code }
-                    scan = false
-                }
-            }
-            .fileImporter(isPresented: $chooseCertificate, allowedContentTypes: [
-                UTType(filenameExtension: "p12") ?? .data,
-                UTType(filenameExtension: "pfx") ?? .data,
-            ]) { result in
-                guard case let .success(url) = result else { return }
-                let scoped = url.startAccessingSecurityScopedResource()
-                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-                do {
-                    let length = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
-                    guard (1...2_000_000).contains(length) else {
-                        showCertificateError("Couldn’t read the certificate.")
-                        return
-                    }
-                    certificateBytes = try Data(contentsOf: url)
-                    certificateName = url.deletingPathExtension().lastPathComponent
-                    confirmCertificate = true
-                } catch { showCertificateError("Couldn’t read the certificate.") }
-            }
-            .alert("Certificate password", isPresented: $confirmCertificate) {
-                SecureField("Password", text: $certificatePassword)
-                Button("Cancel", role: .cancel) { clearCertificateDraft() }
-                Button("Import") { importCertificate() }
-            }
-            .alert("Certificate", isPresented: $certificateAlert) {
-                Button("OK", role: .cancel) { if certificateBytes != nil { confirmCertificate = true } }
-            } message: { Text(certificateIssue ?? "Couldn’t read the certificate.") }
-            .navigationTitle("Server and account")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Done") { dismiss() }
-                }
-            }
-            .alert("Check the server address or remote ID", isPresented: $invalidServer) {
-                Button("OK", role: .cancel) {}
-            }
-            .confirmationDialog("Sign out of this server?", isPresented: $confirmLogout, titleVisibility: .visible) {
-                Button("Sign out", role: .destructive) { PhoneUiBridge.shared.logout() }
-            }
+                certificateBytes = try Data(contentsOf: url)
+                certificateName = url.deletingPathExtension().lastPathComponent
+                confirmCertificate = true
+            } catch { showCertificateError("Couldn’t read the certificate.") }
+        }
+        .alert("Certificate password", isPresented: $confirmCertificate) {
+            SecureField("Password", text: $certificatePassword)
+            Button("Cancel", role: .cancel) { clearCertificateDraft() }
+            Button("Import") { importCertificate() }
+        }
+        .alert("Certificate", isPresented: $certificateAlert) {
+            Button("OK", role: .cancel) { if certificateBytes != nil { confirmCertificate = true } }
+        } message: { Text(certificateIssue ?? "Couldn’t read the certificate.") }
+        .navigationTitle("Server and account")
+        .navigationBarTitleDisplayMode(.inline)
+        .alert("Check the server address or remote ID", isPresented: $invalidServer) {
+            Button("OK", role: .cancel) {}
+        }
+        .confirmationDialog("Sign out of this server?", isPresented: $confirmLogout, titleVisibility: .visible) {
+            Button("Sign out", role: .destructive) { PhoneUiBridge.shared.logout() }
         }
     }
 

@@ -13,7 +13,6 @@
 		0B4C257E50350DDBF95D87D5 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = AA991F8C8A0917FDD5510709 /* Foundation.framework */; };
 		2152FB042600AC8F00CF470E /* iOSApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2152FB032600AC8F00CF470E /* iOSApp.swift */; };
 		6CF3E16270B477C8D3CDB192 /* NowPlayingInfoStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = E184B96B79725950AACD5BE7 /* NowPlayingInfoStore.swift */; };
-		7555FF83242A565900829871 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7555FF82242A565900829871 /* ContentView.swift */; };
 		F790A952FC8C010000000001 /* PhoneContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F790A952FC8C010000000002 /* PhoneContentView.swift */; };
 		F790A952FC8C010000000003 /* PhoneConnectionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F790A952FC8C010000000004 /* PhoneConnectionView.swift */; };
 		F790A952FC8C010000000007 /* PhoneOutputsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F790A952FC8C010000000008 /* PhoneOutputsView.swift */; };
@@ -57,7 +56,6 @@
 		2FE624765BDE4DC4138CA710 /* NowPlayingInfoStoreTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = NowPlayingInfoStoreTests.swift; sourceTree = "<group>"; };
 		59B7DA191C857DA4E4F3A44A /* iosAppTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = iosAppTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		7555FF7B242A565900829871 /* MusicAssistantClient.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = MusicAssistantClient.app; sourceTree = BUILT_PRODUCTS_DIR; };
-		7555FF82242A565900829871 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
 		F790A952FC8C010000000002 /* PhoneContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneContentView.swift; sourceTree = "<group>"; };
 		F790A952FC8C010000000004 /* PhoneConnectionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneConnectionView.swift; sourceTree = "<group>"; };
 		F790A952FC8C010000000008 /* PhoneOutputsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneOutputsView.swift; sourceTree = "<group>"; };
@@ -173,7 +171,6 @@
 			isa = PBXGroup;
 			children = (
 				058557BA273AAA24004C7B11 /* Assets.xcassets */,
-				7555FF82242A565900829871 /* ContentView.swift */,
 				F790A952FC8C010000000002 /* PhoneContentView.swift */,
 				F790A952FC8C010000000004 /* PhoneConnectionView.swift */,
 				F790A952FC8C010000000008 /* PhoneOutputsView.swift */,
@@ -369,7 +366,6 @@
 			buildActionMask = 2147483647;
 			files = (
 				2152FB042600AC8F00CF470E /* iOSApp.swift in Sources */,
-				7555FF83242A565900829871 /* ContentView.swift in Sources */,
 				F790A952FC8C010000000001 /* PhoneContentView.swift in Sources */,
 				F790A952FC8C010000000003 /* PhoneConnectionView.swift in Sources */,
 				F790A952FC8C010000000007 /* PhoneOutputsView.swift in Sources */,
