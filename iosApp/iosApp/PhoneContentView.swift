@@ -15,8 +15,10 @@ enum LibrarySection: String, CaseIterable, Identifiable {
     case radios = "RADIO"
     case genres = "GENRE"
     case browse = "BROWSE"
+    case aiRadio = "AI_RADIO"
 
     var id: Self { self }
+    static var searchable: [Self] { allCases.filter { $0 != .browse && $0 != .aiRadio } }
 
     var title: LocalizedStringKey {
         switch self {
@@ -29,6 +31,7 @@ enum LibrarySection: String, CaseIterable, Identifiable {
         case .radios: "Radio"
         case .genres: "Genres"
         case .browse: "Browse providers"
+        case .aiRadio: "AI Radio"
         }
     }
 
@@ -43,23 +46,11 @@ enum LibrarySection: String, CaseIterable, Identifiable {
         case .radios: "radio"
         case .genres: "music.quarternote.3"
         case .browse: "folder"
+        case .aiRadio: "radio"
         }
     }
 
-    func fetch(_ completion: @escaping ([AppMediaItem]?) -> Void) {
-        let helper = KmpHelper.shared
-        switch self {
-        case .artists: helper.fetchArtists(completion: completion)
-        case .albums: helper.fetchAlbums(completion: completion)
-        case .tracks: helper.fetchTracks(completion: completion)
-        case .playlists: helper.fetchPlaylists(completion: completion)
-        case .audiobooks: helper.fetchAudiobooks(completion: completion)
-        case .podcasts: helper.fetchPodcasts(completion: completion)
-        case .radios: helper.fetchRadioStations(completion: completion)
-        case .genres: helper.fetchGenres(completion: completion)
-        case .browse: helper.browse(path: nil, completion: completion)
-        }
-    }
+
 }
 
 enum PhoneSheet: String, Identifiable {
@@ -76,12 +67,26 @@ final class PhoneModel: ObservableObject {
     @Published var selectedId: String?
     @Published var tab: PhoneTab = .home
     @Published var libraryPath: [LibrarySection] = []
-    @Published var sheet: PhoneSheet?
+    @Published var sheet: PhoneSheet? {
+        didSet {
+            if sheet == .advanced {
+                errorSubscription?.cancel()
+                errorSubscription = nil
+            } else {
+                startErrorObservation()
+            }
+        }
+    }
     @Published var localPlayback = false
     @Published var lockScreenLyrics = true
     @Published var landscape = false
     @Published var showPlaybackError = false
+    @Published var canEditLibrary = false
+    @Published var aiRadioAvailable = false
+    @Published var accent: PhoneAccent?
+    @Published var actionMessage: String?
 
+    private var errorSubscription: ComposeApp.Cancellable?
     private var subscriptions: [ComposeApp.Cancellable] = []
     private var pendingRoute: (page: String, argument: String?)?
     private var pendingPlayer: String?
@@ -96,6 +101,10 @@ final class PhoneModel: ObservableObject {
                 if self.connection != state.connection { self.connection = state.connection }
                 if state.connection == .connected { self.applyPendingRoute() }
             },
+            PhoneLibraryBridge.shared.observeAiRadio { [weak self] in self?.aiRadioAvailable = $0.boolValue },
+            PhoneLibraryBridge.shared.observeLibraryEditing { [weak self] in self?.canEditLibrary = $0.boolValue },
+            PhoneLibraryBridge.shared.observeActionMessages { [weak self] in self?.actionMessage = $0 },
+            PhoneSettingsBridge.shared.observeAccent { [weak self] in self?.accent = $0 },
             bridge.observeTheme { [weak self] in self?.theme = $0 },
             bridge.observeAuthError { [weak self] in self?.authError = $0 },
             bridge.observePlayers { [weak self] players, selectedId in
@@ -114,9 +123,17 @@ final class PhoneModel: ObservableObject {
             bridge.observeSetting(setting: .lockScreenLyrics) { [weak self] in self?.lockScreenLyrics = $0.boolValue },
             bridge.observeSetting(setting: .landscape) { [weak self] in self?.landscape = $0.boolValue },
         ]
+        startErrorObservation()
+    }
+
+    private func startErrorObservation() {
+        if errorSubscription == nil {
+            errorSubscription = bridge.observeErrors { [weak self] in self?.actionMessage = $0 }
+        }
     }
 
     deinit {
+        errorSubscription?.cancel()
         subscriptions.forEach { $0.cancel() }
     }
 
@@ -151,8 +168,6 @@ final class PhoneModel: ObservableObject {
         bridge.selectPlayer(idOrName: pendingPlayer)
     }
 
-    func select(_ player: PhonePlayerState) { bridge.selectPlayer(idOrName: player.id) }
-
     func play(_ item: AppMediaItem, option: QueueOption = .play) {
         if !bridge.play(item: item, option: option) { showPlaybackError = true }
     }
@@ -174,14 +189,13 @@ final class PhoneModel: ObservableObject {
 
 struct ContentView: View {
     @StateObject private var model = PhoneModel()
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         TabView(selection: $model.tab) {
             NavigationStack {
                 connectionContent {
-                    PhoneMediaList(model: model, showEmpty: true) {
-                        await MediaFetch.load(KmpHelper.shared.fetchRecommendations)
-                    }
+                    PhoneHomeView(model: model)
                 }
                 .navigationTitle("Home")
             }
@@ -191,16 +205,19 @@ struct ContentView: View {
 
             NavigationStack(path: $model.libraryPath) {
                 connectionContent {
-                    List(LibrarySection.allCases) { category in
+                    List(LibrarySection.allCases.filter { $0 != .aiRadio || model.aiRadioAvailable }) { category in
                         NavigationLink(value: category) { Label(category.title, systemImage: category.icon) }
                     }
                 }
                 .navigationTitle("Library")
                 .navigationDestination(for: LibrarySection.self) { category in
-                    PhoneMediaList(model: model, showEmpty: true) {
-                        await MediaFetch.load(category.fetch)
-                    }
-                    .navigationTitle(category.title)
+                    if category == .aiRadio { PhoneAiRadioView() }
+                    else if category == .browse {
+                        PhoneMediaList(model: model, showEmpty: true) {
+                            await MediaFetch.load { KmpHelper.shared.browse(path: nil, completion: $0) }
+                        }
+                        .navigationTitle(category.title)
+                    } else { PhoneLibraryView(category: category, model: model) }
                 }
             }
             .safeAreaInset(edge: .bottom, spacing: 0) { miniPlayer }
@@ -234,6 +251,18 @@ struct ContentView: View {
                             Text("Dark").tag(ThemeSetting.dark)
                         }
                         Toggle("Allow landscape", isOn: setting(.landscape, value: model.landscape))
+                        PhoneAppearanceSettings(model: model)
+                    }
+                    Section {
+                        NavigationLink {
+                            PhoneSendspinView()
+                        } label: { Label("Sendspin", systemImage: "waveform") }
+                        NavigationLink {
+                            PhoneCarSettingsView()
+                        } label: { Label("CarPlay", systemImage: "car") }
+                        NavigationLink {
+                            PhoneDiagnosticsView()
+                        } label: { Label("Diagnostics and About", systemImage: "doc.text") }
                     }
                     Section {
                         Button("More features") { model.sheet = .advanced }
@@ -248,11 +277,23 @@ struct ContentView: View {
         .sheet(item: $model.sheet) { sheet in
             switch sheet {
             case .player: PhoneNowPlayingView(model: model)
+                    .presentationDragIndicator(.visible)
             case .connection: PhoneConnectionView(model: model)
             case .advanced: ComposeFallbackView().overlay(alignment: .topTrailing) { closeComposeButton }
             }
         }
+        .tint(model.accent.map {
+            phoneColor(argb: model.theme == .dark || (model.theme == .followsystem && colorScheme == .dark) ? $0.dark : $0.light)
+        } ?? .accentColor)
         .preferredColorScheme(model.theme == .followsystem ? nil : (model.theme == .dark ? .dark : .light))
+        .alert("Music Assistant", isPresented: Binding(
+            get: { model.actionMessage != nil },
+            set: { if !$0 { model.actionMessage = nil } }
+        )) {
+            Button("OK", role: .cancel) { model.actionMessage = nil }
+        } message: {
+            Text(model.actionMessage ?? "")
+        }
         .alert("Playback is unavailable", isPresented: $model.showPlaybackError) {
             Button("OK", role: .cancel) {}
         } message: {
@@ -338,7 +379,7 @@ struct ContentView: View {
 }
 
 private enum MediaFetch {
-    static func load(_ fetch: (@escaping ([AppMediaItem]?) -> Void) -> Void) async -> [AppMediaItem]? {
+    static func load(_ fetch: (@escaping @Sendable ([AppMediaItem]?) -> Void) -> Void) async -> [AppMediaItem]? {
         await withCheckedContinuation { continuation in
             fetch { continuation.resume(returning: $0) }
         }
@@ -386,43 +427,27 @@ private struct PhoneMediaList: View {
     }
 }
 
-private struct PhoneSearchView: View {
-    @ObservedObject var model: PhoneModel
-    @State private var query = ""
-    private var searchTerm: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
-
-    var body: some View {
-        Group {
-            if searchTerm.isEmpty {
-                Text("Search your music library")
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                let term = searchTerm
-                PhoneMediaList(model: model, showEmpty: true) {
-                    do { try await Task.sleep(nanoseconds: 300_000_000) }
-                    catch { return nil }
-                    return await MediaFetch.load { KmpHelper.shared.search(query: term, completion: $0) }
-                }
-                .id(term)
-            }
-        }
-        .searchable(text: $query, prompt: "Artists, albums, tracks and more")
-    }
-}
-
-private struct PhoneMediaRow: View {
+struct PhoneMediaRow: View {
     let item: AppMediaItem
     @ObservedObject var model: PhoneModel
+    var grid = false
+    var onOpen: () -> Void = {}
+    var playlist: Playlist? = nil
+    var onPlaylistChange: () -> Void = {}
+    var playFromHere: (() -> Void)? = nil
+    @State private var showPlaylists = false
+    @State private var favorite: Bool?
+    @State private var showDetails = false
+    private let library = PhoneLibraryBridge.shared
 
     var body: some View {
         Group {
             if item.playsOnTap {
-                Button { model.play(item) } label: { label }
+                Button { onOpen(); model.play(item) } label: { label }
                     .foregroundStyle(.primary)
             } else {
                 NavigationLink {
-                    PhoneMediaDetails(item: item, model: model)
+                    PhoneMediaDetails(item: item, model: model).onAppear(perform: onOpen)
                 } label: { label }
             }
         }
@@ -432,12 +457,56 @@ private struct PhoneMediaRow: View {
                 Button { model.play(item, option: .next) } label: { Label("Play next", systemImage: "text.line.first.and.arrowtriangle.forward") }
                 Button { model.play(item, option: .add) } label: { Label("Add to queue", systemImage: "text.badge.plus") }
             }
+            if let playFromHere {
+                Button(action: playFromHere) { Label("Play from here", systemImage: "play.circle") }
+            }
+            if item is Track {
+                Button { showDetails = true } label: { Label("Media details", systemImage: "info.circle") }
+            }
+            if model.canEditLibrary {
+                if library.canFavorite(item: item) {
+                    let liked = favorite ?? (item.favorite?.boolValue == true)
+                    Button {
+                        library.favorite(item: item, value: liked ? 0 : 1)
+                        favorite = !liked
+                    } label: { Label(liked ? "Remove favorite" : "Favorite", systemImage: liked ? "heart.slash" : "heart") }
+                }
+                if item.uri != nil {
+                    Button { library.toggleLibrary(item: item) } label: {
+                        Label(item.isInLibrary ? "Remove from library" : "Add to library",
+                              systemImage: item.isInLibrary ? "minus.circle" : "plus.circle")
+                    }
+                }
+                if item.isPlayable && item.uri != nil {
+                    Button { showPlaylists = true } label: { Label("Add to playlist", systemImage: "music.note.list") }
+                }
+                if library.canMark(item: item) {
+                    Button { library.mark(item: item, played: true) } label: {
+                        Label("Mark as played", systemImage: "checkmark.circle")
+                    }
+                    Button { library.mark(item: item, played: false) } label: {
+                        Label("Mark as unplayed", systemImage: "arrow.counterclockwise")
+                    }
+                }
+                if let playlist, playlist.isEditable, !playlist.isDynamic, library.hasPlaylistPosition(item: item) {
+                    Button(role: .destructive) {
+                        library.removeFromPlaylist(item: item, playlist: playlist, removed: onPlaylistChange)
+                    } label: { Label("Remove from playlist", systemImage: "trash") }
+                }
+            }
+        }
+        .sheet(isPresented: $showPlaylists) { PhonePlaylistPicker(item: item, model: model) }
+        .sheet(isPresented: $showDetails) {
+            NavigationStack {
+                PhoneItemDetailView(item: item, model: model).onAppear(perform: onOpen)
+            }
         }
     }
 
-    private var label: some View {
-        HStack(spacing: 12) {
-            PhoneArtwork(url: item.image(type: .thumb)?.url, size: 48)
+    @ViewBuilder private var label: some View {
+        let layout = grid ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 12))
+        layout {
+            PhoneArtwork(url: item.image(type: .thumb)?.url, size: grid ? 125 : 48)
             VStack(alignment: .leading, spacing: 3) {
                 Text(item.displayName).lineLimit(2)
                 if let subtitle = item.subtitle, !subtitle.isEmpty {
@@ -453,51 +522,22 @@ private struct PhoneMediaDetails: View {
     @ObservedObject var model: PhoneModel
 
     var body: some View {
-        VStack(spacing: 0) {
-            VStack(spacing: 12) {
-                PhoneArtwork(url: item.image(type: .thumb)?.url, size: 138)
-                if let subtitle = item.subtitle {
-                    Text(subtitle).foregroundStyle(.secondary)
-                }
-                if item.isPlayable {
-                    HStack {
-                        Button("Play") { model.play(item) }.buttonStyle(.borderedProminent)
-                        Button("Add to queue") { model.play(item, option: .add) }.buttonStyle(.bordered)
-                    }
-                }
-            }
-            .padding()
-            if item is Album || item is Artist || item is Playlist || item is Podcast || item is RecommendationFolder {
-                PhoneMediaList(model: model, showEmpty: true, load: children)
-            } else {
-                Spacer()
-            }
-        }
-        .navigationTitle(item.displayName)
-        .navigationBarTitleDisplayMode(.inline)
-    }
-
-    private func children() async -> [AppMediaItem]? {
         if let folder = item as? RecommendationFolder {
-            if let items = folder.items { return items }
-            return await MediaFetch.load { KmpHelper.shared.browse(path: folder.uri ?? folder.path, completion: $0) }
-        }
-        return await MediaFetch.load { completion in
-            let helper = KmpHelper.shared
-            switch item {
-            case let album as Album: helper.fetchTracksByAlbum(album: album, completion: completion)
-            case let artist as Artist: helper.fetchAlbumsByArtist(artist: artist, completion: completion)
-            case let playlist as Playlist: helper.fetchTracksByPlaylist(playlist: playlist, completion: completion)
-            case let podcast as Podcast: helper.fetchEpisodesByPodcast(podcast: podcast, completion: completion)
-            default: completion([])
+            PhoneMediaList(model: model, showEmpty: true) {
+                if let items = folder.items { return items }
+                return await MediaFetch.load { KmpHelper.shared.browse(path: folder.uri ?? folder.path, completion: $0) }
             }
+            .navigationTitle(folder.displayName)
+        } else {
+            PhoneItemDetailView(item: item, model: model)
         }
     }
 }
 
-private struct PhoneArtwork: View {
+struct PhoneArtwork: View {
     let url: String?
     let size: CGFloat
+    var didLoad: ((UIImage?) -> Void)? = nil
     @State private var artwork: UIImage?
     @State private var request: ComposeApp.Cancellable?
     @State private var requestId = UUID()
@@ -530,145 +570,17 @@ private struct PhoneArtwork: View {
         request?.cancel()
         request = nil
         artwork = nil
+        didLoad?(nil)
         guard let url, !url.isEmpty else { return }
         request = NativeArtworkLoader.loadArtwork(urlString: url) { image in
             guard requestId == id else { return }
             artwork = image
+            didLoad?(image)
         }
     }
 }
 
-private struct PhoneNowPlayingView: View {
-    @ObservedObject var model: PhoneModel
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        NavigationStack {
-            Group {
-                if let player = model.selected {
-                    ScrollView {
-                        VStack(spacing: 22) {
-                            PhoneArtwork(url: player.artworkUrl, size: 236)
-                            VStack(spacing: 4) {
-                                if let title = player.title { Text(title).font(.title2.bold()) }
-                                else { Text("No track selected").font(.title2.bold()) }
-                                if let subtitle = player.subtitle {
-                                    Text(subtitle).foregroundStyle(.secondary)
-                                }
-                            }
-                            .multilineTextAlignment(.center)
-                            if let duration = player.duration?.doubleValue, duration.isFinite, duration > 0 {
-                                PhonePlaybackProgress(player: player, duration: duration, model: model)
-                                    .id(player.trackId ?? player.id)
-                            }
-                            playbackControls(player)
-                            if let volume = player.volume?.doubleValue, volume.isFinite {
-                                PhoneVolumeSlider(player: player, volume: volume, model: model)
-                                    .id(player.id)
-                            }
-                        }
-                        .frame(maxWidth: 480)
-                        .padding(24)
-                        .frame(maxWidth: .infinity)
-                    }
-                } else {
-                    Text("No players available").foregroundStyle(.secondary)
-                }
-            }
-            .navigationTitle("Now Playing")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("Done") { dismiss() }
-                }
-                ToolbarItemGroup(placement: .primaryAction) {
-                    if let player = model.selected {
-                        NavigationLink {
-                            queue(for: player.id)
-                        } label: {
-                            Label("Queue", systemImage: "list.bullet")
-                        }
-                        if !model.players.isEmpty {
-                            Menu {
-                                ForEach(model.players, id: \.id) { output in
-                                    Button { model.select(output) } label: {
-                                        if output.id == player.id { Label(output.name, systemImage: "checkmark") }
-                                        else { Text(output.name) }
-                                    }
-                                }
-                            } label: {
-                                Label("Players", systemImage: "speaker.wave.2")
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    private func playbackControls(_ player: PhonePlayerState) -> some View {
-        HStack(spacing: 12) {
-            if let shuffle = player.shuffle?.boolValue {
-                control("Shuffle", icon: "shuffle", command: "shuffle", player: player, active: shuffle)
-            }
-            control("Previous", icon: "backward.fill", command: "previous", player: player)
-            control(
-                player.isPlaying ? (player.canPause ? "Pause" : "Stop") : "Play",
-                icon: player.isPlaying ? (player.canPause ? "pause.fill" : "stop.fill") : "play.fill",
-                command: "toggle", player: player, font: .largeTitle
-            )
-            control("Next", icon: "forward.fill", command: "next", player: player)
-            if let repeatMode = player.repeatMode {
-                control("Repeat", icon: repeatMode == "ONE" ? "repeat.1" : "repeat",
-                        command: "repeat", player: player, active: repeatMode != "OFF")
-            }
-        }
-    }
-
-    private func control(
-        _ label: LocalizedStringKey, icon: String, command: String, player: PhonePlayerState,
-        font: Font = .title3, active: Bool = false
-    ) -> some View {
-        Button { model.command(command, player: player) } label: {
-            Image(systemName: icon).font(font)
-                .foregroundStyle(active ? Color.accentColor : .primary)
-                .frame(minWidth: 44, minHeight: 44)
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(label)
-        .accessibilityAddTraits(active ? .isSelected : [])
-    }
-
-    private func queue(for playerId: String) -> some View {
-        let player = model.players.first { $0.id == playerId }
-        return Group {
-            if let player, let queue = player.queue, !queue.isEmpty {
-                List(queue, id: \.id) { item in
-                    Button { model.playQueueItem(item, player: player) } label: {
-                        HStack {
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text(item.title)
-                                if let subtitle = item.subtitle {
-                                    Text(subtitle).font(.caption).foregroundStyle(.secondary)
-                                }
-                            }
-                            Spacer()
-                            if item.id == player.currentItemId {
-                                Image(systemName: "waveform").accessibilityLabel("Current track")
-                            }
-                        }
-                    }
-                    .disabled(!item.isPlayable)
-                }
-            } else {
-                Text("Queue is empty").foregroundStyle(.secondary)
-            }
-        }
-        .navigationTitle("Queue")
-    }
-}
-
-private struct PhonePlaybackProgress: View {
+struct PhonePlaybackProgress: View {
     let player: PhonePlayerState
     let duration: Double
     @ObservedObject var model: PhoneModel
@@ -691,6 +603,12 @@ private struct PhonePlaybackProgress: View {
                 } else {
                     ProgressView(value: clamped, total: duration)
                 }
+                let buffered = PhonePlaybackBridge.shared.bufferedSeconds(id: player.id)
+                if buffered.isFinite, buffered > 0 {
+                    ProgressView(value: min(clamped + buffered, duration), total: duration)
+                        .tint(.white.opacity(0.45))
+                        .accessibilityLabel("Playback buffer")
+                }
                 HStack {
                     Text(Duration.seconds(clamped).formatted(.time(pattern: .minuteSecond)))
                     Spacer()
@@ -703,7 +621,7 @@ private struct PhonePlaybackProgress: View {
     }
 }
 
-private struct PhoneVolumeSlider: View {
+struct PhoneVolumeSlider: View {
     let player: PhonePlayerState
     let volume: Double
     @ObservedObject var model: PhoneModel

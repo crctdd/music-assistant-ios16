@@ -1,4 +1,6 @@
+import AVFoundation
 import ComposeApp
+import UniformTypeIdentifiers
 import SwiftUI
 
 struct PhoneConnectionView: View {
@@ -9,6 +11,18 @@ struct PhoneConnectionView: View {
     @State private var useRemote = false
     @State private var invalidServer = false
     @State private var confirmLogout = false
+    @State private var connections: [ConnectionHistoryEntry] = []
+    @State private var certificate: String?
+    @State private var subscription: ComposeApp.Cancellable?
+    @State private var scan = false
+    @State private var chooseCertificate = false
+    @State private var confirmCertificate = false
+    @State private var certificateBytes: Data?
+    @State private var certificateName = ""
+    @State private var certificatePassword = ""
+    @State private var certificateIssue: LocalizedStringKey?
+    @State private var certificateAlert = false
+    private let settings = PhoneSettingsBridge.shared
 
     var body: some View {
         NavigationStack {
@@ -41,6 +55,7 @@ struct PhoneConnectionView: View {
                             TextField("Remote ID", text: $remoteId)
                                 .textInputAutocapitalization(.never)
                                 .autocorrectionDisabled()
+                            Button { scan = true } label: { Label("Scan remote access QR code", systemImage: "qrcode.viewfinder") }
                         } else {
                             TextField("Server URL", text: $address, prompt: Text("http://server:8095"))
                                 .keyboardType(.URL)
@@ -50,6 +65,42 @@ struct PhoneConnectionView: View {
                         }
                         Button("Connect", action: connect)
                             .disabled(useRemote ? trimmed(remoteId).isEmpty : trimmed(address).isEmpty)
+                    }
+                    if !connections.isEmpty {
+                        Section("Connection history") {
+                            ForEach(connections, id: \.historyKey) { entry in
+                                Button {
+                                    if let address = entry.connectionInfo?.webUrl {
+                                        useRemote = false
+                                        self.address = address
+                                    } else if let id = entry.remoteId {
+                                        useRemote = true
+                                        remoteId = id
+                                    }
+                                } label: {
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text(entry.serverName ?? entry.displayAddress)
+                                        if entry.serverName != nil { Text(entry.displayAddress).font(.caption).foregroundStyle(.secondary) }
+                                    }
+                                }
+                                .swipeActions {
+                                    Button(role: .destructive) { settings.removeConnection(entry: entry) } label: {
+                                        Label("Delete", systemImage: "trash")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if !useRemote {
+                        Section("Client certificate") {
+                            if let certificate {
+                                Label(certificate, systemImage: "checkmark.shield")
+                                Button("Remove certificate", role: .destructive) { settings.clearCertificate() }
+                            }
+                            Button { chooseCertificate = true } label: {
+                                Label("Import PKCS#12 certificate", systemImage: "doc.badge.plus")
+                            }
+                        }
                     }
                     if model.connectionIssue == .localNetworkDenied {
                         Section {
@@ -63,6 +114,49 @@ struct PhoneConnectionView: View {
                     }
                 }
             }
+            .onAppear {
+                subscription = settings.observeConnections { rows, alias in
+                    connections = rows
+                    certificate = alias
+                }
+                settings.verifyCertificate()
+            }
+            .onDisappear { subscription?.cancel() }
+            .sheet(isPresented: $scan) {
+                PhoneQRScannerView { code in
+                    if let parts = URLComponents(string: code),
+                       let remote = parts.queryItems?.first(where: { $0.name == "remote_id" })?.value {
+                        remoteId = remote
+                    } else { remoteId = code }
+                    scan = false
+                }
+            }
+            .fileImporter(isPresented: $chooseCertificate, allowedContentTypes: [
+                UTType(filenameExtension: "p12") ?? .data,
+                UTType(filenameExtension: "pfx") ?? .data,
+            ]) { result in
+                guard case let .success(url) = result else { return }
+                let scoped = url.startAccessingSecurityScopedResource()
+                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                do {
+                    let length = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
+                    guard (1...2_000_000).contains(length) else {
+                        showCertificateError("Couldn’t read the certificate.")
+                        return
+                    }
+                    certificateBytes = try Data(contentsOf: url)
+                    certificateName = url.deletingPathExtension().lastPathComponent
+                    confirmCertificate = true
+                } catch { showCertificateError("Couldn’t read the certificate.") }
+            }
+            .alert("Certificate password", isPresented: $confirmCertificate) {
+                SecureField("Password", text: $certificatePassword)
+                Button("Cancel", role: .cancel) { clearCertificateDraft() }
+                Button("Import") { importCertificate() }
+            }
+            .alert("Certificate", isPresented: $certificateAlert) {
+                Button("OK", role: .cancel) { if certificateBytes != nil { confirmCertificate = true } }
+            } message: { Text(certificateIssue ?? "Couldn’t read the certificate.") }
             .navigationTitle("Server and account")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -77,6 +171,30 @@ struct PhoneConnectionView: View {
                 Button("Sign out", role: .destructive) { PhoneUiBridge.shared.logout() }
             }
         }
+    }
+
+    private func clearCertificateDraft() {
+        certificateBytes = nil
+        certificatePassword = ""
+        certificateName = ""
+    }
+
+    private func importCertificate() {
+        guard let certificateBytes else { return }
+        settings.importCertificate(bytes: certificateBytes, password: certificatePassword, name: certificateName) { result in
+            if result.intValue == 0 { clearCertificateDraft() }
+            else if result.intValue == 1 { showCertificateError("Incorrect certificate password.") }
+            else {
+                clearCertificateDraft()
+                showCertificateError("Couldn’t import the certificate.")
+            }
+            certificatePassword = ""
+        }
+    }
+
+    private func showCertificateError(_ issue: LocalizedStringKey) {
+        certificateIssue = issue
+        certificateAlert = true
     }
 
     private func trimmed(_ value: String) -> String {
@@ -189,5 +307,95 @@ private struct PhoneLoginForm: View {
             signingIn = false
             error = message
         }
+    }
+}
+
+private struct PhoneQRScannerView: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var denied = false
+    @State private var permitted = false
+    let scanned: (String) -> Void
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if permitted { PhoneCameraPreview(scanned: scanned) }
+                else if denied { Text("Allow camera access in iOS Settings to scan a QR code.").padding() }
+                else { ProgressView() }
+            }
+            .navigationTitle("Scan QR code")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Done") { dismiss() } } }
+        }
+        .task {
+            permitted = await AVCaptureDevice.requestAccess(for: .video)
+            denied = !permitted
+        }
+    }
+}
+
+private struct PhoneCameraPreview: UIViewControllerRepresentable {
+    let scanned: (String) -> Void
+
+    func makeUIViewController(context: Context) -> PhoneCameraController {
+        PhoneCameraController(scanned: scanned)
+    }
+
+    func updateUIViewController(_ controller: PhoneCameraController, context: Context) {}
+}
+
+private final class PhoneCameraController: UIViewController, AVCaptureMetadataOutputObjectsDelegate {
+    private let session = AVCaptureSession()
+    private let captureQueue = DispatchQueue(label: "io.music-assistant.qr-camera")
+    private var preview: AVCaptureVideoPreviewLayer?
+    private let scanned: (String) -> Void
+    private var delivered = false
+
+    init(scanned: @escaping (String) -> Void) {
+        self.scanned = scanned
+        super.init(nibName: nil, bundle: nil)
+    }
+    required init?(coder: NSCoder) { return nil }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = .black
+        guard let camera = AVCaptureDevice.default(for: .video),
+              let input = try? AVCaptureDeviceInput(device: camera),
+              session.canAddInput(input) else { return }
+        session.addInput(input)
+        let output = AVCaptureMetadataOutput()
+        guard session.canAddOutput(output) else { return }
+        session.addOutput(output)
+        output.setMetadataObjectsDelegate(self, queue: .main)
+        output.metadataObjectTypes = [.qr]
+        let layer = AVCaptureVideoPreviewLayer(session: session)
+        layer.videoGravity = .resizeAspectFill
+        view.layer.addSublayer(layer)
+        preview = layer
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        preview?.frame = view.bounds
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        guard preview != nil else { return }
+        captureQueue.async { [session] in session.startRunning() }
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        captureQueue.async { [session] in session.stopRunning() }
+    }
+
+    func metadataOutput(_ output: AVCaptureMetadataOutput, didOutput metadataObjects: [AVMetadataObject],
+                        from connection: AVCaptureConnection) {
+        guard !delivered else { return }
+        guard let value = (metadataObjects.first as? AVMetadataMachineReadableCodeObject)?.stringValue else { return }
+        delivered = true
+        scanned(value)
     }
 }

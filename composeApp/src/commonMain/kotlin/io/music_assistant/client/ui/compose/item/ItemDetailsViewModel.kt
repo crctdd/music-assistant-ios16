@@ -921,7 +921,7 @@ private fun ItemDetailsViewModel.State.itemOrNull(): AppMediaItem? = when (itemS
  * the Library/All sub-sections; for the others, the single backing list. Chapters are carried
  * by the item itself.
  */
-private fun ItemDetailsTab.subState(
+internal fun ItemDetailsTab.subState(
     state: ItemDetailsViewModel.State,
 ): DataState<List<Any>> = when (this) {
     ItemDetailsTab.GENRE_ALBUMS,

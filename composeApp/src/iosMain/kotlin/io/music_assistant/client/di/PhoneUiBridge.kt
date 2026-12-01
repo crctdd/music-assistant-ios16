@@ -2,6 +2,7 @@ package io.music_assistant.client.di
 
 import io.music_assistant.client.api.DeepLinkBus
 import io.music_assistant.client.api.DeepLinkDestination
+import io.music_assistant.client.api.ErrorMessageBus
 import io.music_assistant.client.auth.AuthState
 import io.music_assistant.client.auth.OAuthCallback
 import io.music_assistant.client.data.model.server.AuthProvider
@@ -50,6 +51,7 @@ data class PhonePlayerState(
     val shuffle: Boolean?,
     val repeatMode: String?,
     val currentItemId: String?,
+    val canTransfer: Boolean,
     val queue: List<PhoneQueueItem>?,
     val trackId: String?,
 )
@@ -59,8 +61,14 @@ object PhoneUiBridge : KoinComponent {
     private val settings: SettingsRepository by inject()
     private val dispatcher: PlayDispatcher by inject()
     private val deepLinks: DeepLinkBus by inject()
+    private val errors: ErrorMessageBus by inject()
     private val connectionSettings: SettingsViewModel by inject()
     private val data get() = helper.mainDataSource
+
+    fun observeErrors(changed: (String) -> Unit): Cancellable {
+        val job = helper.mainScope.launch { errors.messages.collect { changed(it) } }
+        return Cancellable { job.cancel() }
+    }
 
     fun setForeground(foreground: Boolean) {
         if (foreground) helper.serviceClient.onAppForeground()
@@ -187,6 +195,7 @@ object PhoneUiBridge : KoinComponent {
                         shuffle = info?.shuffleEnabled,
                         repeatMode = info?.repeatMode?.name,
                         currentItemId = info?.currentItem?.id,
+                        canTransfer = info != null,
                         queue = entry.queueItems?.map {
                             PhoneQueueItem(it.id, it.track.displayName, it.track.subtitle, it.isPlayable)
                         },

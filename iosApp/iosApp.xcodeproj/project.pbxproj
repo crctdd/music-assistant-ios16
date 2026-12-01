@@ -16,6 +16,10 @@
 		7555FF83242A565900829871 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7555FF82242A565900829871 /* ContentView.swift */; };
 		F790A952FC8C010000000001 /* PhoneContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F790A952FC8C010000000002 /* PhoneContentView.swift */; };
 		F790A952FC8C010000000003 /* PhoneConnectionView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F790A952FC8C010000000004 /* PhoneConnectionView.swift */; };
+		F790A952FC8C010000000007 /* PhoneOutputsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F790A952FC8C010000000008 /* PhoneOutputsView.swift */; };
+		F790A952FC8C010000000009 /* PhoneNowPlayingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F790A952FC8C01000000000A /* PhoneNowPlayingView.swift */; };
+		F790A952FC8C01000000000B /* PhoneLibraryViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = F790A952FC8C01000000000C /* PhoneLibraryViews.swift */; };
+		F790A952FC8C01000000000D /* PhoneSettingsViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = F790A952FC8C01000000000E /* PhoneSettingsViews.swift */; };
 		F790A952FC8C010000000005 /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = F790A952FC8C010000000006 /* Localizable.xcstrings */; };
 		C29F123E61DAA17B671EC955 /* NowPlayingInfoStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2FE624765BDE4DC4138CA710 /* NowPlayingInfoStoreTests.swift */; };
 		C29F123E61DAA17B671EC956 /* PCMChunker.swift in Sources */ = {isa = PBXBuildFile; fileRef = C8FCC1992F18C88B00185678 /* PCMChunker.swift */; };
@@ -56,6 +60,10 @@
 		7555FF82242A565900829871 /* ContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentView.swift; sourceTree = "<group>"; };
 		F790A952FC8C010000000002 /* PhoneContentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneContentView.swift; sourceTree = "<group>"; };
 		F790A952FC8C010000000004 /* PhoneConnectionView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneConnectionView.swift; sourceTree = "<group>"; };
+		F790A952FC8C010000000008 /* PhoneOutputsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneOutputsView.swift; sourceTree = "<group>"; };
+		F790A952FC8C01000000000A /* PhoneNowPlayingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneNowPlayingView.swift; sourceTree = "<group>"; };
+		F790A952FC8C01000000000C /* PhoneLibraryViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneLibraryViews.swift; sourceTree = "<group>"; };
+		F790A952FC8C01000000000E /* PhoneSettingsViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhoneSettingsViews.swift; sourceTree = "<group>"; };
 		F790A952FC8C010000000006 /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
 		7555FF8C242A565B00829871 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		AA991F8C8A0917FDD5510709 /* Foundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Foundation.framework; path = Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS26.0.sdk/System/Library/Frameworks/Foundation.framework; sourceTree = DEVELOPER_DIR; };
@@ -168,6 +176,10 @@
 				7555FF82242A565900829871 /* ContentView.swift */,
 				F790A952FC8C010000000002 /* PhoneContentView.swift */,
 				F790A952FC8C010000000004 /* PhoneConnectionView.swift */,
+				F790A952FC8C010000000008 /* PhoneOutputsView.swift */,
+				F790A952FC8C01000000000A /* PhoneNowPlayingView.swift */,
+				F790A952FC8C01000000000C /* PhoneLibraryViews.swift */,
+				F790A952FC8C01000000000E /* PhoneSettingsViews.swift */,
 				F790A952FC8C010000000006 /* Localizable.xcstrings */,
 				7555FF8C242A565B00829871 /* Info.plist */,
 				2152FB032600AC8F00CF470E /* iOSApp.swift */,
@@ -360,6 +372,10 @@
 				7555FF83242A565900829871 /* ContentView.swift in Sources */,
 				F790A952FC8C010000000001 /* PhoneContentView.swift in Sources */,
 				F790A952FC8C010000000003 /* PhoneConnectionView.swift in Sources */,
+				F790A952FC8C010000000007 /* PhoneOutputsView.swift in Sources */,
+				F790A952FC8C010000000009 /* PhoneNowPlayingView.swift in Sources */,
+				F790A952FC8C01000000000B /* PhoneLibraryViews.swift in Sources */,
+				F790A952FC8C01000000000D /* PhoneSettingsViews.swift in Sources */,
 				C8FCC1922F17C6A9005E8312 /* NowPlayingCoordinator.swift in Sources */,
 				E9ART001000000000000001 /* NativeArtworkPresentation.swift in iosApp Sources */,
 				D8CP1001F1A000000000001 /* CarPlayNavigationCoordinator.swift in Sources */,
