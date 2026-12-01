@@ -1,0 +1,80 @@
+name: SwiftUI iOS 16 build
+
+on:
+  push:
+    branches: [main, swiftui-ios16]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: swiftui-ios16-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build unsigned iOS 16 IPA
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Fetch the project's WebRTC framework
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 --output "$RUNNER_TEMP/ma-webrtc.zip" \
+            'https://github.com/teancom/webrtc/releases/download/m125-cow-bloat-fix.1/WebRTC.xcframework.m125-cow-bloat-fix.1.zip'
+          mkdir -p iosApp/Frameworks
+          unzip -q "$RUNNER_TEMP/ma-webrtc.zip" -d iosApp/Frameworks
+          test -d iosApp/Frameworks/WebRTC.xcframework/ios-arm64/WebRTC.framework
+
+      - name: Compile SwiftUI and Kotlin for iOS
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          xcodebuild \
+            -project iosApp/iosApp.xcodeproj \
+            -scheme iosApp \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/ma-derived-data" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO IPHONEOS_DEPLOYMENT_TARGET=16.0 \
+            build 2>&1 | tee "$RUNNER_TEMP/ma-ios16-build.log"
+
+      - name: Package and verify IPA
+        shell: bash
+        run: |
+          set -euo pipefail
+          app="$RUNNER_TEMP/ma-derived-data/Build/Products/Release-iphoneos/MusicAssistantClient.app"
+          test -x "$app/MusicAssistantClient"
+          test -n "$(find composeApp/build/xcode-frameworks/Release -name ComposeApp -type f -print -quit)"
+          test -x "$app/Frameworks/WebRTC.framework/WebRTC"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :MinimumOSVersion' "$app/Info.plist")" = "16.0"
+          mkdir -p "$RUNNER_TEMP/ma-package/Payload"
+          ditto "$app" "$RUNNER_TEMP/ma-package/Payload/MusicAssistantClient.app"
+          ditto -c -k --keepParent "$RUNNER_TEMP/ma-package/Payload" "$RUNNER_TEMP/MusicAssistant-iOS16-SwiftUI-unsigned.ipa"
+          unzip -tq "$RUNNER_TEMP/MusicAssistant-iOS16-SwiftUI-unsigned.ipa"
+
+      - name: Upload unsigned IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: MusicAssistant-iOS16-SwiftUI-unsigned
+          path: ${{ runner.temp }}/MusicAssistant-iOS16-SwiftUI-unsigned.ipa
+          compression-level: 0
+          if-no-files-found: error
+
+      - name: Upload Xcode build log
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios16-xcode-build-log
+          path: ${{ runner.temp }}/ma-ios16-build.log
+          if-no-files-found: ignore

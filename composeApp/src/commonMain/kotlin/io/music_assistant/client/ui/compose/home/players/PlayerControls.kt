@@ -1,0 +1,344 @@
+// Compose layout values (sizes, alphas, animation durations) are visual design tokens.
+@file:Suppress("MagicNumber")
+
+package io.music_assistant.client.ui.compose.home.players
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.ui.platform.testTag
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.wrapContentSize
+import androidx.compose.material.icons.automirrored.filled.QueueMusic
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Forward30
+import androidx.compose.material.icons.rounded.Replay10
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import io.music_assistant.client.data.model.client.PlayerData
+import io.music_assistant.client.data.model.client.PlayerDataFixtures
+import io.music_assistant.client.data.model.client.RepeatMode
+import io.music_assistant.client.data.model.client.items.AudioSource
+import io.music_assistant.client.data.model.client.items.Audiobook
+import io.music_assistant.client.data.model.client.items.LongFormSeekDefaults
+import io.music_assistant.client.data.model.client.items.isLongFormSpokenContent
+import io.music_assistant.client.data.model.client.navigationChapters
+import io.music_assistant.client.ui.alphaOn
+import io.music_assistant.client.ui.compose.common.action.PlayerAction
+import io.music_assistant.client.ui.compose.common.icons.PauseIcon
+import io.music_assistant.client.ui.compose.common.icons.PlayIcon
+import io.music_assistant.client.ui.compose.common.icons.RepeatOffIcon
+import io.music_assistant.client.ui.compose.common.icons.RepeatOnIcon
+import io.music_assistant.client.ui.compose.common.icons.RepeatOneIcon
+import io.music_assistant.client.ui.compose.common.icons.ShuffleOffIcon
+import io.music_assistant.client.ui.compose.common.icons.ShuffleOnIcon
+import io.music_assistant.client.ui.compose.common.icons.SkipBackIcon
+import io.music_assistant.client.ui.compose.common.icons.SkipForwardIcon
+import io.music_assistant.client.ui.compose.common.icons.StopIcon
+import musicassistantclient.composeapp.generated.resources.Res
+import musicassistantclient.composeapp.generated.resources.action_pause
+import musicassistantclient.composeapp.generated.resources.action_play
+import musicassistantclient.composeapp.generated.resources.action_stop
+import org.jetbrains.compose.resources.stringResource
+
+@Composable
+fun PlayerControls(
+    modifier: Modifier = Modifier,
+    playerData: PlayerData,
+    playerAction: (PlayerData, PlayerAction) -> Unit,
+    showAdditionalButtons: Boolean = true,
+    mainButtonSize: Dp,
+    showSkip: Boolean = true,
+    showSkipBack: Boolean = true,
+    tint: Color = MaterialTheme.colorScheme.primary,
+    // Server audiobook_chapter_progress pref; gates chapter-based Next enablement.
+    chapterProgressEnabled: Boolean = true,
+    fullPlayerMode: Boolean = false,
+    onOpenHistory: () -> Unit = {},
+) {
+    val player = playerData.player
+    val queue = playerData.queueInfo
+    val transport = playerData.transportState(chapterProgressEnabled)
+    val playerEnabled = transport.playerEnabled
+    val buttonsEnabled = transport.buttonsEnabled
+    // Audiobooks / podcast episodes swap shuffle & repeat for skip-back / skip-forward seek.
+    val isLongForm = queue?.currentItem?.track.isLongFormSpokenContent
+    // A live input never ends, so shuffle and repeat have nothing to act on.
+    val isLiveInput = queue?.currentItem?.track is AudioSource
+    val showStop = transport.showStop
+    val skipForwardEnabled = transport.skipForwardEnabled
+    BoxWithConstraints(modifier) {
+    val resolvedMainSize = if (showAdditionalButtons) minOf(mainButtonSize, maxWidth / 3) else mainButtonSize
+    val smallButtonSize = if (showAdditionalButtons) minOf(36.dp, (maxWidth - resolvedMainSize) / 4) else 40.dp
+    Row(
+        modifier = Modifier
+            .fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceEvenly,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (showAdditionalButtons) {
+            if (fullPlayerMode) {
+                PlaybackModeButton(playerData, playerAction, tint, smallButtonSize)
+            } else queue?.let {
+                if (isLongForm) {
+                    ActionButton(
+                        icon = Icons.Rounded.Replay10,
+                        tint = tint,
+                        size = smallButtonSize,
+                        enabled = playerEnabled && buttonsEnabled,
+                    ) { playerAction(playerData, PlayerAction.SeekBy(-LongFormSeekDefaults.BACK_SECONDS)) }
+                } else {
+                    ActionButton(
+                        icon = if (it.shuffleEnabled) {
+                            ShuffleOnIcon
+                        } else {
+                            ShuffleOffIcon
+                        },
+                        tint = tint,
+                        size = smallButtonSize,
+                        enabled = playerEnabled && buttonsEnabled && !it.isDynamicPlaylist && !isLiveInput,
+                    ) {
+                        playerAction(
+                            playerData,
+                            PlayerAction.ToggleShuffle(current = it.shuffleEnabled),
+                        )
+                    }
+                }
+            }
+        }
+
+        if (showSkipBack || showAdditionalButtons) {
+            ActionButton(
+                icon = SkipBackIcon,
+                tint = tint,
+                size = if (fullPlayerMode) 44.dp else smallButtonSize,
+                enabled = playerEnabled && buttonsEnabled,
+            ) { playerAction(playerData, PlayerAction.Previous) }
+        }
+
+        if (playerData.pendingPlay && !player.isPlaying) {
+            IconButton(
+                modifier = Modifier
+                    .size(resolvedMainSize).testTag("primary-play"),
+                onClick = { playerAction(playerData, PlayerAction.Pause) },
+                enabled = playerEnabled && buttonsEnabled,
+            ) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size((mainButtonSize.value * 0.6).dp),
+                    color = tint,
+                    strokeWidth = 2.dp,
+                )
+            }
+        } else {
+            // The ring is a sibling, not part of the button: the button is dimmed while the
+            // queue is empty, which is exactly when a first play request is in flight.
+            Box(Modifier.testTag("primary-play"), contentAlignment = Alignment.Center) {
+                ActionButton(
+                    icon = when {
+                        showStop -> StopIcon
+                        player.isPlaying -> PauseIcon
+                        else -> PlayIcon
+                    },
+                    tint = tint,
+                    size = resolvedMainSize,
+                    enabled = playerEnabled && (buttonsEnabled || showStop),
+                    contentDescription = when {
+                        showStop -> stringResource(Res.string.action_stop)
+                        player.isPlaying -> stringResource(Res.string.action_pause)
+                        else -> stringResource(Res.string.action_play)
+                    },
+                ) {
+                    playerAction(
+                        playerData,
+                        if (showStop) PlayerAction.Stop else PlayerAction.TogglePlayPause,
+                    )
+                }
+                if (playerData.playRequestPending) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(resolvedMainSize),
+                        color = tint,
+                        strokeWidth = 2.dp,
+                    )
+                }
+            }
+        }
+
+        if (showSkip) {
+            ActionButton(
+                icon = SkipForwardIcon,
+                tint = tint,
+                size = if (fullPlayerMode) 44.dp else smallButtonSize,
+                enabled = playerEnabled && buttonsEnabled && skipForwardEnabled,
+            ) { playerAction(playerData, PlayerAction.Next) }
+        }
+
+        if (showAdditionalButtons) {
+            if (fullPlayerMode) {
+                ActionButton(icon = androidx.compose.material.icons.Icons.AutoMirrored.Filled.QueueMusic,
+                    size = smallButtonSize, tint = tint, contentDescription = "历史播放歌曲", onClick = onOpenHistory)
+            } else queue?.let {
+                if (isLongForm) {
+                    ActionButton(
+                        icon = Icons.Rounded.Forward30,
+                        tint = tint,
+                        size = smallButtonSize,
+                        enabled = playerEnabled && buttonsEnabled,
+                    ) { playerAction(playerData, PlayerAction.SeekBy(LongFormSeekDefaults.FORWARD_SECONDS)) }
+                } else {
+                    val repeatMode = it.repeatMode
+                    ActionButton(
+                        icon = when (repeatMode) {
+                            RepeatMode.ONE -> RepeatOneIcon
+                            RepeatMode.ALL -> RepeatOnIcon
+                            RepeatMode.OFF,
+                            null,
+                                -> RepeatOffIcon
+                        },
+                        tint = tint,
+                        size = smallButtonSize,
+                        enabled = playerEnabled && buttonsEnabled && repeatMode != null && !it.isDynamicPlaylist && !isLiveInput,
+                    ) {
+                        repeatMode?.let {
+                            playerAction(
+                                playerData,
+                                PlayerAction.ToggleRepeatMode(current = repeatMode),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+    }
+}
+
+@Composable
+private fun ActionButton(
+    icon: ImageVector,
+    size: Dp,
+    tint: Color = MaterialTheme.colorScheme.primary,
+    enabled: Boolean = true,
+    contentDescription: String? = null,
+    onClick: () -> Unit,
+) {
+    IconButton(
+        modifier = Modifier
+            .alphaOn(enabled)
+            .size(size),
+        onClick = onClick,
+        enabled = enabled,
+    ) {
+        Icon(
+            modifier = Modifier.size(size - 12.dp),
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = tint,
+        )
+    }
+}
+
+@Preview
+@Composable
+private fun Preview(
+    showAdditionButtons: Boolean = true,
+    showSkip: Boolean = true,
+    showSkipBack: Boolean = true,
+) {
+    MaterialTheme {
+        PlayerControls(
+            playerData = PlayerDataFixtures.playerData(),
+            playerAction = { _, _ -> },
+            showSkip = showSkip,
+            showSkipBack = showSkipBack,
+            mainButtonSize = 60.dp,
+            showAdditionalButtons = showAdditionButtons,
+        )
+    }
+}
+
+@Preview
+@Composable
+private fun PreviewNoAdditional() {
+    Preview(showAdditionButtons = false)
+}
+
+@Preview
+@Composable
+private fun PreviewNoSkipNoAdditional() {
+    Preview(showSkip = false, showAdditionButtons = false, showSkipBack = false)
+}
+
+/** What the transport buttons may do for a player. Shared by the player and the vertical bar. */
+internal class TransportState(
+    val playerEnabled: Boolean,
+    val buttonsEnabled: Boolean,
+    // Like the web app, Stop stays available while playing even if the item is not playable.
+    val showStop: Boolean,
+    val skipForwardEnabled: Boolean,
+)
+
+internal fun PlayerData.transportState(chapterProgressEnabled: Boolean): TransportState {
+    val queue = queueInfo
+    val itemsCount = queueItems?.size ?: 0
+    // Next is a chapter jump when navigation applies (PlayerRequestFactory), so it stays
+    // enabled while a chapter starts after the (event-driven, close-enough) position.
+    val elapsedSec = queue?.elapsedTime ?: 0.0
+    val hasUpcomingChapter = chapterProgressEnabled &&
+        queue?.currentItem?.track.navigationChapters()?.any { it.start > elapsedSec } == true
+    val skipForwardEnabled = when {
+        queue?.currentIndex?.let { it < itemsCount - 1 } == true -> true
+        hasUpcomingChapter -> true
+        // Chapterless/last-chapter fallback: an in-progress audiobook still takes a plain next.
+        (queue?.currentItem?.track as? Audiobook)?.let { it.fullyPlayed == false } == true -> true
+        else -> false
+    }
+    return TransportState(
+        playerEnabled = player.canPlay && !player.isAnnouncing,
+        buttonsEnabled = queue?.currentItem?.isPlayable == true,
+        showStop = player.isPlaying && !canPauseContent,
+        skipForwardEnabled = skipForwardEnabled,
+    )
+}
+
+/** Tools never share the core three-key row. All touch targets are at least 48dp. */
+@Composable
+internal fun PlayerSecondaryControls(
+    data: PlayerData,
+    action: (PlayerData, PlayerAction) -> Unit,
+    tint: Color,
+) {
+    val queue = data.queueInfo ?: return
+    val enabled = data.transportState(true).let { it.playerEnabled && it.buttonsEnabled }
+    val spoken = queue.currentItem?.track.isLongFormSpokenContent
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        ActionButton(
+            icon = if (spoken) Icons.Rounded.Replay10 else if (queue.shuffleEnabled) ShuffleOnIcon else ShuffleOffIcon,
+            size = 48.dp, tint = tint,
+            enabled = enabled && (spoken || (!queue.isDynamicPlaylist && queue.currentItem?.track !is AudioSource)),
+        ) { action(data, if (spoken) PlayerAction.SeekBy(-LongFormSeekDefaults.BACK_SECONDS) else PlayerAction.ToggleShuffle(queue.shuffleEnabled)) }
+        ActionButton(
+            icon = if (spoken) Icons.Rounded.Forward30 else when (queue.repeatMode) {
+                RepeatMode.ONE -> RepeatOneIcon
+                RepeatMode.ALL -> RepeatOnIcon
+                else -> RepeatOffIcon
+            },
+            size = 48.dp, tint = tint,
+            enabled = enabled && (spoken || (queue.repeatMode != null && !queue.isDynamicPlaylist && queue.currentItem?.track !is AudioSource)),
+        ) {
+            if (spoken) action(data, PlayerAction.SeekBy(LongFormSeekDefaults.FORWARD_SECONDS))
+            else queue.repeatMode?.let { action(data, PlayerAction.ToggleRepeatMode(it)) }
+        }
+    }
+}
