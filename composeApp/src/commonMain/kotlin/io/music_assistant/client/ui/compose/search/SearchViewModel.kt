@@ -35,6 +35,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import musicassistantclient.composeapp.generated.resources.Res
@@ -164,20 +165,26 @@ class SearchViewModel(
         searchTrigger.tryEmit(Unit)
     }
 
+    fun submitSearch(query: String, mediaTypes: List<MediaType>, libraryOnly: Boolean): Long {
+        searchJob.exchange(null)?.cancel()
+        val submitted = _state.updateAndGet { state ->
+            state.copy(
+                searchState = state.searchState.withFilters(mediaTypes, libraryOnly).copy(query = query),
+                resultsState = if (query.isBlank()) DataState.NoData() else DataState.Loading(),
+                requestId = state.requestId + 1,
+            )
+        }
+        searchTrigger.tryEmit(Unit)
+        return submitted.requestId
+    }
+
     /**
      * [sources] is the new source choice, null on a server without it. A changed choice is saved
      * first, so the search and the picker show the same choice, also after a failed save.
      */
     fun onFiltersChanged(mediaTypes: List<MediaType>, libraryOnly: Boolean, sources: List<String>?) {
         _state.update { state ->
-            state.copy(
-                searchState = state.searchState.copy(
-                    mediaTypes = state.searchState.mediaTypes.map { mediaTypeSelect ->
-                        mediaTypeSelect.copy(isSelected = mediaTypes.contains(mediaTypeSelect.type))
-                    },
-                    libraryOnly = libraryOnly,
-                ),
-            )
+            state.copy(searchState = state.searchState.withFilters(mediaTypes, libraryOnly))
         }
 
         sources
@@ -190,6 +197,11 @@ class SearchViewModel(
             }
             ?: searchTrigger.tryEmit(Unit)
     }
+
+    private fun SearchState.withFilters(selected: List<MediaType>, libraryOnly: Boolean) = copy(
+        mediaTypes = mediaTypes.map { it.copy(isSelected = it.type in selected) },
+        libraryOnly = libraryOnly,
+    )
 
     private fun currentSources() = sourcesOf(
         mainDataSource.searchSourcesSupported.value,
@@ -278,6 +290,7 @@ class SearchViewModel(
     data class State(
         val searchState: SearchState,
         val resultsState: DataState<SearchResults>,
+        val requestId: Long = 0,
     )
 
     data class SearchState(

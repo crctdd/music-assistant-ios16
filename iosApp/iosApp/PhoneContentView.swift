@@ -557,13 +557,31 @@ struct PhoneMediaRow: View {
     }
 
     @ViewBuilder private var label: some View {
-        let layout = grid ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 12))
-        layout {
-            PhoneArtwork(url: item.image(type: .thumb)?.url, size: grid ? 125 : 48)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(item.displayName).lineLimit(2)
-                if let subtitle = item.subtitle, !subtitle.isEmpty {
-                    Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+        if grid {
+            let subtitle = item.subtitle ?? ""
+            VStack(spacing: 8) {
+                PhoneArtwork(url: item.image(type: .thumb)?.url, size: 125)
+                VStack(spacing: 3) {
+                    Text(item.displayName)
+                        .lineLimit(2, reservesSpace: true)
+                    Text(subtitle.isEmpty ? " " : subtitle)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1, reservesSpace: true)
+                        .accessibilityHidden(subtitle.isEmpty)
+                }
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity)
+            }
+            .frame(maxWidth: .infinity)
+        } else {
+            HStack(spacing: 12) {
+                PhoneArtwork(url: item.image(type: .thumb)?.url, size: 48)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(item.displayName).lineLimit(2)
+                    if let subtitle = item.subtitle, !subtitle.isEmpty {
+                        Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    }
                 }
             }
         }

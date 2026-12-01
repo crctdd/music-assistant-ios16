@@ -271,7 +271,7 @@ struct PhoneLibraryView: View {
             if let state, let items = state.items {
                 if state.grid {
                     ScrollView {
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 125), spacing: 12)], spacing: 18) {
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 125), spacing: 12, alignment: .top)], spacing: 18) {
                             ForEach(items.indices, id: \.self) { index in
                                 PhoneMediaRow(item: items[index], model: model, grid: true, clickContext: .library)
                             }
@@ -496,6 +496,7 @@ struct PhoneSearchView: View {
     @ObservedObject var model: PhoneModel
     @State private var query = ""
     @State private var submitted = ""
+    @State private var submittedRequest: Int64 = 0
     @State private var listing: PhoneSearchListing?
     @State private var subscription: ComposeApp.Cancellable?
     @State private var showFilters = false
@@ -505,6 +506,10 @@ struct PhoneSearchView: View {
     @State private var clearingRecents = false
     @State private var clearRecentsFailed = false
     private let bridge = PhoneLibraryBridge.shared
+
+    private var isSearching: Bool {
+        !submitted.isEmpty && (listing?.requestId != submittedRequest || listing?.loading == true)
+    }
 
     var body: some View {
         List {
@@ -524,22 +529,33 @@ struct PhoneSearchView: View {
                 } else {
                     Text("Search your music library").foregroundStyle(.secondary)
                 }
-            } else if listing?.loading == true {
-                ProgressView()
-            } else if listing?.failed == true {
-                Button("Try again") { search() }
-            } else if let sections = listing?.sections, !sections.isEmpty {
-                ForEach(sections, id: \.type) { group in
-                    Section {
-                        ForEach(group.items.indices, id: \.self) { index in
-                            PhoneMediaRow(item: group.items[index], model: model, clickContext: .search, onOpen: bridge.searchOpened)
+            } else if !isSearching {
+                if listing?.failed == true {
+                    Button("Try again") { search() }
+                } else if let sections = listing?.sections, !sections.isEmpty {
+                    ForEach(sections, id: \.type) { group in
+                        Section {
+                            ForEach(group.items.indices, id: \.self) { index in
+                                PhoneMediaRow(item: group.items[index], model: model, clickContext: .search, onOpen: bridge.searchOpened)
+                            }
+                        } header: {
+                            if let category = LibrarySection(rawValue: group.type) { Text(category.title) }
+                            else { Text(group.type) }
                         }
-                    } header: {
-                        if let category = LibrarySection(rawValue: group.type) { Text(category.title) }
-                        else { Text(group.type) }
                     }
+                } else {
+                    Text("No items").foregroundStyle(.secondary)
                 }
-            } else { Text("No items").foregroundStyle(.secondary) }
+            }
+        }
+        .overlay {
+            if isSearching {
+                ProgressView()
+                    .progressViewStyle(.circular)
+                    .controlSize(.large)
+                    .accessibilityLabel("Searching…")
+                    .allowsHitTesting(false)
+            }
         }
         .searchable(text: $query, prompt: "Artists, albums, tracks and more")
         .onSubmit(of: .search, search)
@@ -584,7 +600,7 @@ struct PhoneSearchView: View {
 
     private func search() {
         submitted = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        bridge.search(query: submitted, types: selectedMediaTypes, libraryOnly: libraryOnly)
+        submittedRequest = bridge.search(query: submitted, types: selectedMediaTypes, libraryOnly: libraryOnly)
     }
 }
 
@@ -979,7 +995,7 @@ struct PhoneItemDetailView: View {
         }
         return Group {
             if grid {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 125), spacing: 14)], spacing: 16) { content }
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 125), spacing: 14, alignment: .top)], spacing: 16) { content }
             } else {
                 LazyVStack(alignment: .leading, spacing: 14) { content }
             }

@@ -74,6 +74,7 @@ data class PhoneLibraryListing(
     val authorTypes: List<ArtistType>,
 )
 data class PhoneSearchListing(
+    val requestId: Long,
     val sections: List<PhoneSearchSection>,
     val loading: Boolean,
     val failed: Boolean,
@@ -299,7 +300,7 @@ object PhoneLibraryBridge : KoinComponent {
                     PhoneSearchSection("GENRE", result.genres),
                 ).filter { it.items.isNotEmpty() }
                 PhoneSearchListing(
-                    sections, state.resultsState is DataState.Loading, state.resultsState is DataState.Error,
+                    state.requestId, sections, state.resultsState is DataState.Loading, state.resultsState is DataState.Error,
                     recents, sources.providers.orEmpty().map { PhoneChoice(it.value, it.label) },
                     supported,
                 )
@@ -308,14 +309,11 @@ object PhoneLibraryBridge : KoinComponent {
         return Cancellable { job.cancel() }
     }
 
-    fun search(query: String, types: List<String>, libraryOnly: Boolean) {
-        search.onQueryChanged(query)
-        search.onFiltersChanged(
-            types.mapNotNull { raw -> MediaType.entries.firstOrNull { it.name == raw } },
-            libraryOnly,
-            sources = null,
-        )
-    }
+    fun search(query: String, types: List<String>, libraryOnly: Boolean): Long = search.submitSearch(
+        query,
+        types.mapNotNull { raw -> MediaType.entries.firstOrNull { it.name == raw } },
+        libraryOnly,
+    )
 
     fun selectedSearchSources(): List<String> = preferences.searchSources.value
 
